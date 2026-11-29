@@ -273,3 +273,34 @@ Applies Q-17 and Q-27. Where it differs from an earlier entry, this entry wins; 
 - **Migration:** `REPOSITORY_MIGRATION_PLAN.md`. Recommended method: a new parent repository built by moving each repository's history into its folder with one ordinary commit and merging the three, so **every existing commit keeps its hash** (no history rewrite, owner decision 2026-11-29 to keep admin 8a8c7f5 as published). Old repositories are kept, never deleted. Status (2026-11-29): owner approved the migration subject to final review; the parent repository has been **built locally** (`/var/www/html/my-ride-nepal`, no remote) and verified; **the GitHub repository is not created and nothing is pushed** until the owner reviews the final report. Until the push is verified, the three repositories of TD-01 remain the working layout.
 - **Legacy branches (owner decision 2026-11-29):** the four Laravel branches (`main` and `laravel-develop-2026-11-27` in Road-trip-web and Road-trip-admin) are **not imported**. They stay, with their histories unchanged, in the original repositories, which remain as read-only references and are archived on GitHub only after the new repository is migrated and verified; never deleted.
 
+## TD-27 S1 screen dependencies (owner decisions D1–D3, 2026-11-29)
+
+Changes TD-17 "Accessible primitives" (the table row naming Radix UI) for dialogs only; the earlier text stays as written.
+
+- **Dialogs: the native `<dialog>` element, not Radix Dialog (D2).** `showModal()` gives the inert background, the top layer and `Esc` without a dependency. Focus return and accessible names are verified in the browser tests and the manual NVDA + Firefox pass. Popover, dropdown menu and tabs are decided when a screen first needs them.
+- **`qrcode` in the admin app only (D1),** to draw the authenticator QR code from the `otpauth://` URI **in the browser**. The secret is never sent to an external QR service. Verified under TD-24 before installation (licence, maintenance, provenance, compatibility); the result is recorded here when it is installed (S1.2).
+- **`lucide-react` (icons, Q-22) and `@axe-core/playwright` (automated accessibility checks, dev only, MPL-2.0: not shipped in any bundle) (D3),** each verified under TD-24 before installation, in the app that first needs it. Axe never replaces the manual keyboard and screen-reader pass; VoiceOver is unavailable on this machine and is recorded as unverified.
+
+**Applied in S1.2 (session 11, 2026-11-29; TD-24 checks done before installation, admin only):**
+
+| Package | Version (exact) | Licence | Checked |
+|---|---|---|---|
+| `qrcode` | 1.5.4 (published 2024-08-05) | MIT | registry signature verified; **no provenance attestation** (predates it); 3 runtime dependencies (`dijkstrajs`, `pngjs`, `yargs` 15, the last for its CLI only): none of them reaches the browser bundle (checked in `dist/`); only `create()` is used and drawn as one SVG path, so no HTML is injected; types: a 10-line local declaration (`src/types/qrcode.d.ts`) instead of `@types/qrcode` |
+| `lucide-react` | 1.84.0 | ISC | registry signatures + provenance attestation; React 19 peer range |
+| `@axe-core/playwright` | 4.14.1 | MPL-2.0 (dev only, never shipped) | registry signatures + provenance attestation |
+
+`npm audit`: 0 vulnerabilities; `npm audit signatures`: verified. The QR code library is loaded only with the enrolment screens (about 10.8 kB gzipped); the initial bundle is 116 kB gzipped.
+
+- **Forms (owner decision C4): plain controlled React forms, not React Hook Form + Zod** (changes TD-17's "Forms" row for the admin app; the earlier text stays). Four small forms; validation mirrors the API's rules (lengths, 6-digit codes, email shape) on submit and on blur, and the server's field errors are mapped onto the same fields. The API remains the authority.
+- **E2E staff fixtures (owner decision C2):** `backend/scripts/e2e-staff-fixtures.ts` (`npm run e2e:staff-fixtures`), outside the production build. It refuses every database but `myridenepal_e2e`, writes one file (mode 0600, never overwritten) only outside a git repository, and prints no secret. The admin E2E reads it from `E2E_STAFF_FIXTURES`; its teardown and a CI `always()` step delete it; Playwright traces, videos and screenshots are off for the spec that uses it, and no CI step uploads artifacts.
+- **E2E origin:** the browser tests serve the portal at `http://localhost:4274` (vite preview), so the E2E API runs with `ADMIN_URL=http://localhost:4274` (admin CI workflow; locally as an environment override). With the dev value (5274) the origin check refuses every state-changing request.
+- **Axe in Firefox:** Playwright 1.65.1's Firefox crashes the page on the next interaction after any axe scan (reproduced on a bare page); axe runs in Chromium and the mobile project only, until a Playwright update fixes it.
+- **One-time-link rate limit (owner, 2026-11-29, session 12):** `enrolment/start` and `invitations/accept` moved from the recovery limit (5 per 10 minutes per email + IP, which collapsed to IP alone because these bodies carry no email) to their own `tokenLink` limit: **30 per 10 minutes per IP, a separate counter per endpoint** (`AuthLimits.tokenLink`, `limits.ts`). Every other limit is unchanged. Still in memory per process until R1.
+
+## TD-28 Queued emails encrypted at rest (session 13, 2026-11-29; owner review pending)
+
+- **Context:** pg-boss stores job data as JSONB; email jobs carried one-time links (set-up, invitation, reset, confirmation) and addresses in plain text for up to 14 days (waiting) or 7 days (finished). Confirmed on `myridenepal_e2e` (one waiting job with a live link).
+- **Options:** (a) shorter retention only: leaves the waiting window and the history; (b) a reference in the job and the link rebuilt by the worker: needs the token in plain text somewhere else; (c) **encrypt the job data** with the existing AES-256-GCM helper. Chosen: (c), plus start-up sealing of older jobs.
+- **No new cryptography:** the existing `encrypt`/`decrypt` (Node's `crypto`, reviewed in S1, TD-25) and Node's `hkdfSync`. Hardened at the same time: decryption now requires a 12-byte IV and a full 16-byte tag (`authTagLength: 16`); GCM would otherwise accept a truncated tag.
+- **Key:** HKDF-SHA256 from `MFA_ENCRYPTION_KEY`, label `mrn email job v1`, so no new secret to provision in development, tests, E2E and CI. Trade-off: it rotates together with the MFA key. A dedicated `EMAIL_JOB_KEY` can replace the derivation later without changing the job format (`v` marks the version).
+

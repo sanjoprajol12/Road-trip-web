@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>S1.2 Final Review</title>
+<style>
+  :root { --page:#ffffff; --surface:#f5f6f7; --line:#e1e4e8; --ink:#16181b; --muted:#575c63; --success:#2f6b3d; --warning:#8a5a00; --danger:#b42318; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--page); color:var(--ink); font:16px/1.55 system-ui, sans-serif; }
+  main { max-width:56rem; margin:0 auto; padding:32px 16px 64px; }
+  h1 { font-size:2rem; line-height:1.15; margin:0 0 4px; }
+  h2 { font-size:1.25rem; margin:40px 0 12px; padding-top:16px; border-top:1px solid var(--line); }
+  h3 { font-size:1.0625rem; margin:24px 0 8px; }
+  .meta { color:var(--muted); margin:0 0 24px; }
+  table { width:100%; border-collapse:collapse; font-size:.9375rem; }
+  th, td { text-align:left; vertical-align:top; padding:8px 12px; border-bottom:1px solid var(--line); }
+  th { font-size:.75rem; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); background:var(--surface); }
+  code { font-size:.875em; overflow-wrap:anywhere; }
+  .ok { color:var(--success); font-weight:600; }
+  .warn { color:var(--warning); font-weight:600; }
+  .bad { color:var(--danger); font-weight:600; }
+  ul, ol { padding-left:20px; }
+  @media (max-width: 640px) { table, thead, tbody, tr, th, td { display:block; } thead { display:none; } td { border:0; padding:4px 12px; } tr { border-bottom:1px solid var(--line); padding:8px 0; } }
+  .tag { display:inline-block; font-size:.75rem; font-weight:600; padding:1px 6px; border:1px solid var(--line); border-radius:2px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>S1.2 Final Review</h1>
+  <p class="meta">My Ride Nepal (Node rebuild) · session 14 · <time datetime="2026-11-29">29 November 2026</time> · independent review of S1.2, TD-28, the AES-GCM tests and the rate-limit regression tests · no code changed · nothing committed or pushed</p>
+
+  <h2>Goal</h2>
+  <p>Review the latest S1.2 implementation as it is on disk: the queued-email encryption (TD-28), the start-up migration of older plain jobs, the AES-GCM helper and its tests, the one-time-link rate limit and its regression tests; check the key-rotation and deployment documentation; run every check; report findings by severity. Each statement below is marked <span class="tag">verified in code/tests</span> or <span class="tag">documentation only</span>.</p>
+
+  <h2>Current State</h2>
+  <ul>
+    <li>Repositories: backend 882b703, frontend 44fb7ab, admin 951e681, each equal to <code>origin/develop</code>, with the uncommitted work of sessions 9–13. Nothing was changed by this review except <code>handoff.md</code> and this report. Two probe scripts were run from the backend folder and deleted; <code>git status</code> is unchanged.</li>
+    <li>Security gates: the S1.1 first-enrolment fix counts only after the owner's review and commit; shared rate-limit storage (R1) is not built, so one API instance only. No real staff account exists; no production email was sent; nothing was deployed.</li>
+  </ul>
+
+  <h2>Files inspected</h2>
+  <ul>
+    <li>Code: <code>src/jobs/email.ts</code>, <code>src/modules/auth/crypto.ts</code>, <code>src/server.ts</code>, <code>src/worker.ts</code>, <code>src/modules/auth/limits.ts</code>, <code>src/context.ts</code>, <code>src/modules/auth/staff-auth.routes.ts</code>; the committed <code>src/jobs/email.ts</code> (HEAD) for the old worker's behaviour.</li>
+    <li>Libraries: <code>pg-boss</code> 12.40.0 (<code>manager.js</code>: failed-job output through <code>serialize-error</code>), <code>nodemailer</code> (<code>smtp-connection</code>: recipient errors), <code>express-rate-limit</code> (memory store reset), <code>zod</code> 4.6.7 (error contents).</li>
+    <li>Tests: <code>tests/jobs.test.ts</code>, <code>tests/auth-units.test.ts</code>, <code>tests/helpers.ts</code> (<code>flipBit</code>), <code>tests/auth-staff.test.ts</code> (rate-limit block).</li>
+    <li>Docs: <code>ACCOUNT_AND_SESSION_POLICY.md</code> §4 and §7, <code>SECURITY_ARCHITECTURE.md</code> §5, <code>TECHNICAL_DECISIONS.md</code> TD-27 and TD-28, the S1 acceptance criteria.</li>
+  </ul>
+
+  <h2>Findings by severity</h2>
+  <p>No critical or high finding. No path was found that exposes a live set-up or invitation link.</p>
+  <table>
+    <thead><tr><th>#</th><th>Severity</th><th>Finding</th><th>Basis</th><th>Recommendation</th></tr></thead>
+    <tbody>
+      <tr><td>M1</td><td class="warn">Medium (availability)</td><td><b>Deployment order.</b> The worker before TD-28 parses job data as a plain message (<code>message.parse(job.data)</code>). A sealed job fails validation, is retried 5 times and ends as failed, so the email (set-up link, invitation, reset or confirmation) is never sent. This happens if the API is deployed before the worker, or if the worker is rolled back while sealed jobs exist. The documentation only says to deploy "together"</td><td><span class="tag">verified in code/tests</span> committed <code>workEmails</code> at HEAD</td><td>Document: the worker first, then the API; on rollback the API first, wait until no sealed email job is waiting, then the worker</td></tr>
+      <tr><td>M2</td><td class="warn">Medium (exposure window)</td><td><b>Overlap residue.</b> An old API process still running after the new worker starts queues plain jobs. The worker delivers them (compatible), but sealing and deletion run only at worker start-up, so these completed jobs keep readable links for the 7-day retention</td><td><span class="tag">verified in code/tests</span> <code>sealPlainEmailJobs</code> is called only in <code>worker.ts</code> start-up</td><td>Make "restart the worker once after the last old API process has stopped" a deployment step (or a later periodic sweep)</td></tr>
+      <tr><td>M3</td><td class="warn">Medium (documentation)</td><td><b>Rotation and deployment documentation is incomplete.</b> It explains the key dependency and why to drain the queue, but not how to stop producers and workers, backup and restore effects, or rollback limits. Policy §4 also claims "nothing readable stays in the table, also not after … failing", which L1 contradicts</td><td><span class="tag">documentation only</span> policy §4, TD-28</td><td>Add the procedure in this report's Key-rotation section to the policy and correct the claim</td></tr>
+      <tr><td>L1</td><td>Low (personal data)</td><td><b>Recipient address in failed-job output.</b> When every recipient is refused, nodemailer's error carries <code>rejected</code> (addresses), <code>recipient</code> and the server reply. pg-boss stores the handler's error with <code>serialize-error</code> (own properties included) in <code>pgboss.job.output</code>, in plain text, kept for retention. The link is not included: the refusal happens at RCPT, before the body is sent</td><td><span class="tag">verified in code/tests</span> nodemailer <code>smtp-connection</code> lines 1856–1925; pg-boss <code>mapCompletionDataArg</code> → <code>serializeError</code></td><td>Catch errors in the email handler and rethrow a sanitised error (code and SMTP status only)</td></tr>
+      <tr><td>L2</td><td>Low (robustness)</td><td><b>Lenient ciphertext parsing.</b> <code>decrypt</code> accepts a fourth <code>.</code> segment and ignores characters that are not base64url (probe: both decrypted to the original). The authenticated bytes are unchanged, so there is no confidentiality or integrity impact, but several encodings map to one value</td><td><span class="tag">verified in code/tests</span> probe script</td><td>Require exactly 3 parts and canonical base64url (re-encode and compare)</td></tr>
+      <tr><td>L3</td><td>Low (operations)</td><td><b>Coupled keys.</b> The email key is derived from <code>MFA_ENCRYPTION_KEY</code>, so it cannot be rotated alone; rotating it voids every staff authenticator. This is the documented trade-off of TD-28</td><td><span class="tag">verified in code/tests</span> <code>emailJobKey</code>; <span class="tag">documentation only</span> TD-28</td><td>Keep; a dedicated <code>EMAIL_JOB_KEY</code> is possible later without a format change (<code>v</code>)</td></tr>
+      <tr><td>L4</td><td>Low (theoretical)</td><td>Plain jobs that are not valid email messages are skipped by sealing and fail in the worker; only possible with direct database writes</td><td><span class="tag">verified in code/tests</span> <code>sealPlainEmailJobs</code></td><td>None needed</td></tr>
+      <tr><td>N1</td><td>Note (tests)</td><td>The bit-flip test accepts any thrown error; it could assert the authentication failure for IV, tag and ciphertext flips. There are no cases for an 11- or 13-byte IV, an oversized tag, or the L2 extra segment</td><td><span class="tag">verified in code/tests</span> test code</td><td>Tighten when L2 is fixed</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Verified fixes and properties</h2>
+  <table>
+    <thead><tr><th>Requirement</th><th>Result</th><th>Basis</th></tr></thead>
+    <tbody>
+      <tr><td>HKDF-SHA256 with a distinct, stable label</td><td class="ok">yes: <code>hkdfSync('sha256', MFA key, empty salt, 'mrn email job v1', 32)</code>; empty salt is acceptable for a uniformly random 256-bit input key</td><td><span class="tag">verified in code/tests</span></td></tr>
+      <tr><td>API and worker derive the same key</td><td class="ok">yes: the same <code>emailJobKey(env.MFA_ENCRYPTION_KEY)</code> in <code>server.ts</code> and <code>worker.ts</code>; requires the same <code>MFA_ENCRYPTION_KEY</code> in both</td><td><span class="tag">verified in code/tests</span></td></tr>
+      <tr><td>Derived key never logged or persisted</td><td class="ok">yes: a local constant passed to <code>queueEmail</code> and <code>workEmails</code> only</td><td><span class="tag">verified in code/tests</span></td></tr>
+      <tr><td>Existing authenticated encryption used correctly</td><td class="ok">yes: AES-256-GCM, random 12-byte IV per message, tag appended; the whole message JSON is sealed</td><td><span class="tag">verified in code/tests</span></td></tr>
+      <tr><td>IV and tag lengths strictly validated</td><td class="ok">yes: 12 and 16 bytes, <code>authTagLength: 16</code>; truncated tag refused (test). Encoding leniency: L2</td><td><span class="tag">verified in code/tests</span></td></tr>
+      <tr><td>Authentication failure reveals nothing</td><td class="ok">yes: one fixed message; the <code>JSON.parse</code> step is inside the guarded block; Zod 4.6.7 errors do not include the input (probe)</td><td><span class="tag">verified in code/tests</span></td></tr>
+      <tr><td>Recipient, subject and body not logged</td><td class="ok">yes in API and worker logs; exception: recipient addresses in failed-job output (L1)</td><td><span class="tag">verified in code/tests</span></td></tr>
+      <tr><td>No live link in job errors, audit events or logs</td><td class="ok">yes: SMTP refusals precede the body; audit entries hold ids and channel only (S1.1 A14 test); pino-http logs no bodies</td><td><span class="tag">verified in code/tests</span></td></tr>
+      <tr><td>Only eligible waiting legacy jobs migrated</td><td class="ok">yes: <code>email.send</code>, state <code>created</code> or <code>retry</code>, no <code>sealed</code> key, valid message shape</td><td><span class="tag">verified in code/tests</span></td></tr>
+      <tr><td>Start-up run more than once, concurrent workers</td><td class="ok">safe: the UPDATE repeats its conditions and PostgreSQL re-checks them after the row lock. Probe: two concurrent passes over 20 jobs sealed each exactly once (20 + 0), all 20 decrypt to their original message, a third pass sealed 0</td><td><span class="tag">verified in code/tests</span> probe on <code>myridenepal_test</code></td></tr>
+      <tr><td>Crash during migration</td><td class="ok">no corruption: each row is one autocommit statement; a crash leaves sealed and plain rows, both valid for the worker; the next start continues</td><td><span class="tag">verified in code/tests</span> code</td></tr>
+      <tr><td>Active, retrying, completed jobs</td><td class="ok">active: left alone (delivered through compatibility, deleted at a later start once finished); retry: sealed; completed, failed, cancelled plain: deleted. Earlier error output of a retry job is not cleared (L1)</td><td><span class="tag">verified in code/tests</span> code</td></tr>
+      <tr><td>Encrypted jobs never encrypted again</td><td class="ok">yes: <code>not (data ? 'sealed')</code> in select and update</td><td><span class="tag">verified in code/tests</span></td></tr>
+      <tr><td>New API cannot queue plain text</td><td class="ok">yes: the only producer is <code>sendMail: (m) =&gt; queueEmail(queue, m, mailKey)</code>; <code>queueEmail</code> always seals</td><td><span class="tag">verified in code/tests</span> grep of <code>src/</code></td></tr>
+      <tr><td>Old API and new worker overlap</td><td class="warn">works, but leaves readable completed jobs (M2)</td><td><span class="tag">verified in code/tests</span></td></tr>
+      <tr><td>New API and old worker overlap, or worker rollback</td><td class="bad">sealed emails are never delivered (M1)</td><td><span class="tag">verified in code/tests</span></td></tr>
+      <tr><td>Tests: every altered IV, tag and ciphertext byte fails</td><td class="ok">yes: one bit flipped in each byte of each part on decoded bytes; <code>flipBit</code> refuses to return an unchanged value</td><td><span class="tag">verified in code/tests</span></td></tr>
+      <tr><td>Tests: truncated tag and malformed values rejected</td><td class="ok">yes (12-byte tag → "malformed ciphertext"; two parts; no dots). Gaps: N1</td><td><span class="tag">verified in code/tests</span></td></tr>
+      <tr><td>Tests: valid links unused after 429; usable after the window; single use</td><td class="ok">yes, for both the set-up link and the invitation: no session, no account, no audit entry after 429; 200 and 201 after a 10-minute Date jump; 400 for both afterwards</td><td><span class="tag">verified in code/tests</span></td></tr>
+      <tr><td>Tests: other limits unchanged</td><td class="ok">yes: staff sign-in 5 per minute and forgot 5 per 10 minutes with the default limits; defaults asserted <code>{login 5, register 5, recovery 5, secondFactor 5, tokenLink 30}</code>; rider limits and the general <code>/api</code> limit tests still pass</td><td><span class="tag">verified in code/tests</span></td></tr>
+    </tbody>
+  </table>
+
+  <h2>Test commands and actual results</h2>
+  <table>
+    <thead><tr><th>Command</th><th>Result</th></tr></thead>
+    <tbody>
+      <tr><td><code>backend: npm run check</code> (lint, typecheck, format, tests, build, <code>npm audit --omit=dev</code>)</td><td class="ok">exit 0; 143 tests passed; 0 vulnerabilities</td></tr>
+      <tr><td><code>frontend: npm run check</code></td><td class="ok">exit 0; 3 tests; production build; 0 vulnerabilities</td></tr>
+      <tr><td><code>admin: npm run check</code></td><td class="ok">exit 0; 27 tests; production build; 0 vulnerabilities</td></tr>
+      <tr><td><code>npm audit signatures</code> (all three)</td><td class="ok">backend 293 signatures, 76 attestations; frontend 286 and 124; admin 313 and 124: all verified</td></tr>
+      <tr><td><code>backend: npm run openapi</code>, then compare</td><td class="ok"><code>openapi.json</code> byte-identical</td></tr>
+      <tr><td>types regenerated from <code>openapi.json</code> (apps' Prettier config), compared</td><td class="ok">admin and frontend identical</td></tr>
+      <tr><td><code>admin: npx playwright test --project=chromium --project=firefox --project=mobile</code> (fresh E2E API, fresh fixtures)</td><td class="ok">27 passed; fixture file deleted by teardown; no <code>#token=</code> in the log</td></tr>
+      <tr><td><code>frontend: npx playwright test</code> (same projects)</td><td class="ok">9 passed</td></tr>
+      <tr><td>probes (temporary, deleted): concurrent sealing; <code>decrypt</code> edge cases; Zod error content</td><td>results above (L2 found)</td></tr>
+    </tbody>
+  </table>
+  <p>WebKit was not run locally (system libraries missing); the admin CI runs it, but CI was not observed (no <code>gh</code>, nothing pushed).</p>
+
+  <h2>Deployment requirements</h2>
+  <p>Recommended order, based on M1 and M2 (code-verified behaviour; the order itself is not yet in the project documentation):</p>
+  <ol>
+    <li>Back up the database and keep <code>MFA_ENCRYPTION_KEY</code> backed up separately and securely.</li>
+    <li>Apply migration 0006 as <code>mrn_owner</code>.</li>
+    <li>Deploy and start the <b>new worker first</b>: it reads both formats and seals older waiting jobs at start-up.</li>
+    <li>Deploy the new API, then stop every old API process.</li>
+    <li><b>Restart the worker once</b>, so it deletes finished plain jobs left by the overlap.</li>
+    <li>Check: <code>select count(*) from pgboss.job where name = 'email.send' and not (data ? 'sealed')</code> returns 0 (or only <code>active</code> rows, which finish and go at the next start).</li>
+    <li>One API instance only, until R1 (rate limits in memory).</li>
+  </ol>
+  <p><b>Rollback limits:</b> roll back the API first; keep the new worker running until no sealed email job is waiting; only then roll back the worker. A pre-TD-28 worker fails every sealed job (M1). A database restored from before session 13 contains plain links in its job table (tokens expire on their own lifetimes).</p>
+
+  <h2>Key-rotation procedure</h2>
+  <p>No re-encryption mechanism exists, and none is proposed here. Rotating <code>MFA_ENCRYPTION_KEY</code> changes the email key too (L3) and voids every staff authenticator (TOTP secrets are encrypted with it).</p>
+  <ol>
+    <li>Plan staff re-enrolment: every staff member will need a new set-up link.</li>
+    <li>Stop email producers: take the API offline or keep it from serving requests that send email.</li>
+    <li>Let the worker drain: wait until no <code>email.send</code> job is <code>created</code>, <code>retry</code> or <code>active</code>.</li>
+    <li>Stop the worker.</li>
+    <li>Set the new <code>MFA_ENCRYPTION_KEY</code> in every API and worker environment (the same value everywhere) and in the secured key backup.</li>
+    <li>Start the worker, then the API.</li>
+    <li>Reset MFA for each staff account (<code>npm run staff -- reset-mfa --email …</code>, which prints a new link) or from the portal by an administrator once one has re-enrolled.</li>
+  </ol>
+  <p><b>Jobs encrypted with the old key:</b> they cannot be opened with the new key; each fails after 5 retries with a fixed message and no content. Their content cannot be recovered without the old key; the links they carried must be issued again (new set-up link, invitation or reset). <b>If the key is lost</b>, queued emails and all TOTP secrets are unrecoverable. <b>Backups:</b> a database backup is readable only with the key that was current when it was taken; restoring an old backup after a rotation leaves its queued emails and TOTP secrets unreadable.</p>
+
+  <h2>Remaining risks</h2>
+  <ul>
+    <li>M1–M3 and L1–L2 above, until addressed.</li>
+    <li>Per-process rate limits until R1 (one API instance).</li>
+    <li>Admin CI will fail until the backend is pushed; no CI run has been observed.</li>
+    <li>Admin <code>develop</code> commit 8a8c7f5 still carries a Claude co-author trailer (owner decision pending).</li>
+    <li>Dev database not migrated to 0006; session 8 report missing.</li>
+  </ul>
+
+  <h2>Outstanding accessibility limitations</h2>
+  <ul>
+    <li>Automated axe runs in Chromium and the mobile project only: Playwright 1.65.1's Firefox crashes after an axe scan.</li>
+    <li>Manual screen-reader checks not done: NVDA (Windows) and VoiceOver (Apple) are unavailable on this Linux machine; Orca was not used.</li>
+    <li>WebKit not run locally.</li>
+    <li>The idle-timeout warning (a WCAG timing requirement for the 15-minute staff session) belongs to S1.2b and is not built.</li>
+  </ul>
+
+  <h2>Recommended next phase</h2>
+  <ol>
+    <li><b>A small S1.2 hardening step first</b> (owner approval needed): the deployment-order and rotation text (M1–M3), a sanitised email-send error (L1), strict <code>decrypt</code> parsing with the extra tests (L2, N1).</li>
+    <li>Then the owner's review and commits (backend first, then frontend, then admin), with CI observed.</li>
+    <li>Then S1.2b: forgot and reset password, password change, the idle warning, permission-filtered navigation.</li>
+  </ol>
+</main>
+</body>
+</html>

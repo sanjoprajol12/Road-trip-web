@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Session 11: S1.2 Staff Enrolment</title>
+<style>
+  :root { --page:#ffffff; --surface:#f5f6f7; --line:#e1e4e8; --ink:#16181b; --muted:#575c63; --success:#2f6b3d; --warning:#8a5a00; --danger:#b42318; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--page); color:var(--ink); font:16px/1.55 system-ui, sans-serif; }
+  main { max-width:56rem; margin:0 auto; padding:32px 16px 64px; }
+  h1 { font-size:2rem; line-height:1.15; margin:0 0 4px; }
+  h2 { font-size:1.25rem; margin:40px 0 12px; padding-top:16px; border-top:1px solid var(--line); }
+  h3 { font-size:1.0625rem; margin:24px 0 8px; }
+  .meta { color:var(--muted); margin:0 0 24px; }
+  table { width:100%; border-collapse:collapse; font-size:.9375rem; }
+  th, td { text-align:left; vertical-align:top; padding:8px 12px; border-bottom:1px solid var(--line); }
+  th { font-size:.75rem; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); background:var(--surface); }
+  code { font-size:.875em; overflow-wrap:anywhere; }
+  .ok { color:var(--success); font-weight:600; }
+  .warn { color:var(--warning); font-weight:600; }
+  .bad { color:var(--danger); font-weight:600; }
+  ul, ol { padding-left:20px; }
+  @media (max-width: 640px) { table, thead, tbody, tr, th, td { display:block; } thead { display:none; } td { border:0; padding:4px 12px; } tr { border-bottom:1px solid var(--line); padding:8px 0; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Session 11: S1.2 Staff Enrolment</h1>
+  <p class="meta">My Ride Nepal (Node rebuild) · <time datetime="2026-11-29">29 November 2026</time> · S1.2 implemented and tested locally · uncommitted, waiting for the owner's review · nothing committed or pushed</p>
+
+  <h2>Goal</h2>
+  <p>Implement the approved S1.2 scope (owner decisions C1–C7) in the admin app: staff enrolment from a one-time set-up link, invitation acceptance leading straight into enrolment, sign-in with an authenticator or recovery code, sign-out and route guards, with the B9 link-fragment rules. Verify everything, then stop for review.</p>
+
+  <h2>Current State</h2>
+  <table>
+    <thead><tr><th>Repository</th><th>State</th></tr></thead>
+    <tbody>
+      <tr><td>backend (Road-trip-web)</td><td><code>develop</code> 882b703 = origin. Uncommitted: S1.1 (session 9) plus the S1.2 fixture script, its npm script, <code>tsconfig.json</code>, <code>CLAUDE.md</code> and docs. No backend behaviour changed in this session</td></tr>
+      <tr><td>frontend (Road-trip-front)</td><td>44fb7ab = origin. Uncommitted: regenerated <code>schema.d.ts</code> only (session 9). Not touched in S1.2: staff screens live in the admin app</td></tr>
+      <tr><td>admin (Road-trip-admin)</td><td>951e681 = origin. Uncommitted: the S1.2 screens, tests, dependencies and CI change</td></tr>
+    </tbody>
+  </table>
+  <p>Security gates: the S1.1 first-enrolment fix counts as met only after the owner's review and commit; shared rate-limit storage (R1) is not built, so one API instance only. No real staff account was created; only throwaway accounts on <code>myridenepal_e2e</code>. No production email, cron job or external service was enabled.</p>
+
+  <h2>Screens and flows</h2>
+  <ul>
+    <li><b>/enrol#token=…</b>: the token is removed from the URL before the router exists, sent once to <code>enrolment/start</code>; then a QR code drawn locally plus the key as text (copy, "open in an authenticator app"); a 6-digit code (wrong code: inline error, retry); 10 recovery codes shown once (copy, download as text, a required confirmation); then the new verified session takes over and the portal opens. Own states for a missing link, an expired or used link, an unreachable server and an ended set-up session.</li>
+    <li><b>/accept-invitation#token=…</b>: name and password with validation and an error summary; server field errors (for example a breached password) on the fields, the token kept in memory for a corrected retry; then the same enrolment steps.</li>
+    <li><b>/sign-in</b>: email and password, then an authenticator code or a recovery code; a never-enrolled account is told to ask for a set-up link; the live service status moved here (C6).</li>
+    <li><b>Portal</b>: a route guard (no session, an MFA-pending or an enrolment session goes to sign-in; navigation only, the API decides); the sidebar shows the name and a sign-out button; the overview shows who is signed in.</li>
+  </ul>
+
+  <h2>Active Files</h2>
+  <table>
+    <thead><tr><th>Repository</th><th>Files</th></tr></thead>
+    <tbody>
+      <tr><td>admin: new</td><td><code>src/app/capture-link-token.ts</code>; <code>src/features/auth/{link-token.ts, session.ts, RequireStaff.tsx, EnrolmentSteps.tsx, SignInForms.tsx}</code>; <code>src/components/{Button, Field, ErrorSummary, StatusPanel, QrCode}.tsx</code>; <code>src/i18n/en.ts</code>; <code>src/layouts/PublicLayout.tsx</code>; <code>src/pages/{enrol, accept-invitation, sign-in}/</code>; <code>src/types/qrcode.d.ts</code>; <code>src/test/render.tsx</code>; tests (<code>link-token</code>, <code>client</code>, <code>QrCode</code>, <code>RequireStaff</code>, three page tests); <code>e2e/{staff-auth.spec, fixtures, totp, global-teardown}.ts</code></td></tr>
+      <tr><td>admin: changed</td><td><code>src/main.tsx</code>, <code>src/app/routes.tsx</code>, <code>src/lib/api/client.ts</code> (<code>apiSend</code>), <code>src/layouts/StaffLayout.tsx</code>, overview and not-found pages, <code>index.html</code> (<code>no-referrer</code>), <code>package.json</code> and lock (qrcode 1.5.4, lucide-react 1.84.0, @axe-core/playwright 4.14.1, exact), <code>playwright.config.ts</code> (teardown), <code>e2e/{global-setup, smoke.spec}.ts</code>, <code>.github/workflows/ci.yml</code>, <code>README.md</code></td></tr>
+      <tr><td>backend</td><td>new <code>scripts/e2e-staff-fixtures.ts</code>; <code>package.json</code> (<code>e2e:staff-fixtures</code>); <code>tsconfig.json</code> (type-checks <code>scripts/</code>); <code>CLAUDE.md</code>; docs: acceptance (S1.2, S1.2b), roadmap, TD-27, DESIGN_SYSTEM §7 Form; <code>handoff.md</code>; this report</td></tr>
+      <tr><td>frontend</td><td>none in this session</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Changes Made</h2>
+  <ul>
+    <li>Dependencies verified under TD-24 before installation (signatures, provenance, licence, dependencies, bundle): recorded in TD-27. <code>qrcode</code> has no provenance attestation (2024 release) and pulls <code>yargs</code> for its CLI; nothing of it but the encoder reaches the bundle (10.8 kB gzipped, loaded only with enrolment).</li>
+    <li>Plain controlled forms (C4), recorded in TD-27; validation mirrors the API; blur only adds errors and the summary changes only on submit (DESIGN_SYSTEM §7 updated).</li>
+    <li>E2E-only fixture script (C2): refuses any database but <code>myridenepal_e2e</code>, writes mode 0600 only outside a git repository, never overwrites, prints no secret; deleted by the test teardown and a CI <code>always()</code> step; traces, videos and screenshots off for the spec; no artifact upload.</li>
+    <li>Admin CI: the E2E API allows the origin the tests use (<code>ADMIN_URL=http://localhost:4274</code>); fixtures created just before the tests (links last 15 minutes). Nothing weakened or skipped.</li>
+  </ul>
+
+  <h2>Tests</h2>
+  <table>
+    <thead><tr><th>Check</th><th>Result</th></tr></thead>
+    <tbody>
+      <tr><td>admin <code>npm run check</code></td><td class="ok">exit 0: lint, types, format, 27 component tests, build, 0 vulnerabilities; initial bundle 116 kB gzipped</td></tr>
+      <tr><td>frontend <code>npm run check</code></td><td class="ok">exit 0: 3 tests, build, 0 vulnerabilities</td></tr>
+      <tr><td>backend <code>npm run check</code></td><td class="ok">exit 0: 132 tests, build, 0 vulnerabilities</td></tr>
+      <tr><td>admin E2E against the local backend working tree (E2E database, API over HTTP)</td><td class="ok">27 passed: 9 tests × Chromium, Firefox, mobile; fixture file deleted by teardown</td></tr>
+    </tbody>
+  </table>
+  <table>
+    <thead><tr><th>E2E test (admin/e2e)</th><th>Criteria</th><th>Result</th></tr></thead>
+    <tbody>
+      <tr><td>set-up link: enrols, shows the codes once, replaces the session, and leaks the token nowhere</td><td>B1, B3, B6, B9, B10</td><td class="ok">3 of 3 (Chromium, Firefox, mobile)</td></tr>
+      <tr><td>invitation: choose a name and password, then enrol straight away</td><td>B1, B6, B9</td><td class="ok">3 of 3 (Chromium, Firefox, mobile)</td></tr>
+      <tr><td>sign-in: a password alone never signs in a never-enrolled account</td><td>B2</td><td class="ok">3 of 3 (Chromium, Firefox, mobile)</td></tr>
+      <tr><td>sign-in with a code and with a recovery code; sign-out; the guard</td><td>B1, B5', B6</td><td class="ok">3 of 3 (Chromium, Firefox, mobile)</td></tr>
+      <tr><td>link pages without a link explain what to do and call nothing</td><td>B11, B6</td><td class="ok">3 of 3 (Chromium, Firefox, mobile)</td></tr>
+      <tr><td>keyboard only: sign in with a recovery code, focus moving to each step</td><td>B6</td><td class="ok">3 of 3 (Chromium, Firefox, mobile)</td></tr>
+      <tr><td>smoke: service status on the sign-in page; noindex and no-referrer; skip link</td><td>C6</td><td class="ok">3 of 3 (Chromium, Firefox, mobile)</td></tr>
+    </tbody>
+  </table>
+
+  <h3>Security and token-leakage evidence</h3>
+  <ul>
+    <li>Right after load the URL is exactly <code>http://localhost:4274/enrol</code> (and <code>/accept-invitation</code>): no fragment, no token.</li>
+    <li>The token appears in exactly one request body (<code>POST /api/v1/admin/auth/enrolment/start</code>), in no request URL, never in the DOM, the console or page errors; localStorage and sessionStorage stay empty; every request stays on the portal's origin (QR drawn locally).</li>
+    <li>After enabling MFA: a new session cookie, <code>mfa: verified</code>, and the enrolment cookie is refused (the session state answers with no staff).</li>
+    <li>The key and the recovery codes are not in the page after continuing; the recovery-code download contains all 10.</li>
+    <li><b>The checks catch real leaks:</b> keeping the fragment (removing <code>replaceState</code>) and logging the token each made the E2E fail; the file was restored byte for byte.</li>
+    <li>Component tests: the link-token module never calls <code>Storage.setItem</code>, hands the token over once, keeps the router's history state; API errors never contain the request; React StrictMode sends the link once.</li>
+    <li>No new attack surface: no new API route, no backend behaviour change; the fixture script cannot run against dev or production databases.</li>
+  </ul>
+
+  <h3>Accessibility and responsive</h3>
+  <ul>
+    <li>axe (WCAG 2.0/2.1 A and AA, 2.2 AA tags): 0 violations on sign-in, both code steps, every enrolment step, the recovery codes, invitation, the link-less pages and the overview, in Chromium and the mobile project.</li>
+    <li>Keyboard-only sign-in with a recovery code passes; focus moves to the code field, to the error summary after a failed submit, and the summary's links focus their fields.</li>
+    <li>No horizontal scroll at 360 px on every S1.2 page and step (mobile project at 360 × 780, plus the link-less pages in every browser).</li>
+    <li class="warn">NVDA + Firefox and VoiceOver: <b>unverified</b> (neither is available on this Linux machine). WebKit: not run locally (CI runs it).</li>
+  </ul>
+
+  <h2>Failed Attempts</h2>
+  <ul>
+    <li>All state-changing E2E requests failed with <code>csrf_failed</code>: the tests serve the portal at 4274 while the E2E API allowed only 5274. Fixed by running the E2E API with <code>ADMIN_URL=http://localhost:4274</code> (and the admin CI workflow).</li>
+    <li>The invitation submit missed its click twice: removing the error summary, then removing an inline error on blur, moved the button between mouse-down and mouse-up. Fixed: blur only adds errors, typing removes them, the summary changes only on submit. Real users would have hit this too.</li>
+    <li>A wrong code (401 <code>invalid_code</code>) was shown as "set-up session ended": caught by a component test, fixed.</li>
+    <li>Focus set with <code>requestAnimationFrame</code> raced React's render (Chromium keyboard test): moved into effects.</li>
+    <li>Firefox crashed on the first interaction after any axe scan (reproduced on a bare page): a Playwright 1.65.1 Firefox problem; axe runs in Chromium and mobile.</li>
+    <li>A shared mock <code>Response</code> was read twice in component tests, and a background test script hung on an inherited pipe: both test-harness issues, fixed.</li>
+  </ul>
+
+  <h2>Known Issues</h2>
+  <ul>
+    <li class="bad"><b>S1.1 rate-limit defect (reported, not fixed: needs approval):</b> <code>enrolment/start</code> and <code>invitations/accept</code> are limited to 5 per 10 minutes per IP (their bodies carry no email, so the email + IP key collapses to the IP). An office behind one IP can enrol only 5 staff per 10 minutes, and the E2E stays at that ceiling (CI with 4 browsers uses exactly 5; a CI retry would exceed it). Proposed fix: a separate, higher per-IP limit for these token endpoints (the 256-bit tokens make guessing pointless).</li>
+    <li><b>Admin CI will fail until the backend is pushed:</b> it checks out Road-trip-web <code>develop</code>, which has neither S1.1 nor the fixture script.</li>
+    <li>The local <code>.env.e2e</code> enables the breached-password check (a call to the external Pwned Passwords service); this session's runs overrode it to <code>false</code> without changing the file. The owner decides whether the file should say <code>false</code>.</li>
+    <li>Earlier: emailed links in plain text in <code>pgboss.job</code>; flaky AES test (1 in 256); admin <code>develop</code> commit 8a8c7f5 has a Claude co-author trailer; per-process rate limits; dev database not migrated to 0006; session 8 report missing.</li>
+  </ul>
+
+  <h2>Next Steps</h2>
+  <ol>
+    <li>Owner: review S1.1 (session 9) and S1.2 (this report); decide the rate-limit fix and the <code>.env.e2e</code> breached-password setting.</li>
+    <li>Owner, when committing: <b>backend first</b> (S1.1 + fixture script + docs), then frontend (types), then admin (S1.2); push in the same order so the web apps' CI finds the backend it needs; then watch the three workflows.</li>
+    <li>Owner, locally: <code>npm run db:migrate</code> in the backend before <code>npm run dev</code> (dev database is at 0005).</li>
+    <li>Then S1.2b (forgot/reset, password change, idle warning, permission navigation), after approval.</li>
+  </ol>
+</main>
+</body>
+</html>

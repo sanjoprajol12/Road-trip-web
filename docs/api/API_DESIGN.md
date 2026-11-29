@@ -102,13 +102,20 @@ Built in S1 (backend, 2026-11-29) as listed, except: `GET /riders/:username` (pu
 
 ### S1 Staff authentication, staff, roles, audit
 
-Built in S1 (backend, 2026-11-29): staff session, login, logout, forgot/reset, confirm-password, invitation acceptance, plus **`POST /admin/auth/mfa/setup`, `/mfa/enable`, `/mfa/verify`** (MFA required, Q-27) and **`PUT /admin/auth/password`**; `GET /admin/staff`, `POST /admin/staff/invitations`, `PATCH /admin/staff/:id/status` (`users.manage_staff` + `users.suspend` or `users.activate`), `PUT /admin/staff/:id/roles`, `POST /admin/staff/:id/password-reset`, `/sessions/revoke`, **`/mfa/reset`**; `GET /admin/roles` (`users.view`, read-only); `GET /admin/riders`, `POST /admin/riders/:id/suspend`, `/reinstate`, `/sessions/revoke`; `GET /admin/audit-logs`. **Not built yet:** role create/edit/delete and `GET /admin/permissions`, `/admin/auth/rider-link`, `/admin/riders/:id` detail, rider deactivate and admin-triggered rider password reset, `/admin/overview`.
+Built in S1 (backend, 2026-11-29): staff session, login, logout, forgot/reset, confirm-password, invitation acceptance, plus **`POST /admin/auth/mfa/setup`, `/mfa/enable`, `/mfa/verify`** (MFA required, Q-27) and **`PUT /admin/auth/password`**; `GET /admin/staff`, `POST /admin/staff/invitations`, `PATCH /admin/staff/:id/status` (`users.manage_staff` + `users.suspend` or `users.activate`), `PUT /admin/staff/:id/roles`, `POST /admin/staff/:id/password-reset`, `/sessions/revoke`, **`/mfa/reset`**; `GET /admin/roles` (`users.view`, read-only); `GET /admin/riders`, `POST /admin/riders/:id/suspend`, `/reinstate`, `/sessions/revoke`; `GET /admin/audit-logs`. **Not built yet:** role create/edit/delete and `GET /admin/permissions`, `/admin/overview`. **Not in S1 (owner, 2026-11-29):** `/admin/auth/rider-link` (moved to S3, D5); `/admin/riders/:id` detail, rider deactivate and admin-triggered rider password reset (out of S1, D4).
+**S1.1 staff MFA first enrolment (implemented and tested locally 2026-11-29, uncommitted, awaiting the owner's review):**
+- `POST /admin/auth/login`: a correct password on a never-enrolled account answers **403 `mfa_enrolment_required`**, with no session and no cookie. Enrolled accounts: unchanged (`mfa: 'verify'`).
+- **New** `POST /admin/auth/enrolment/start` (public, body `{ token }`, recovery rate limit): opens a 15-minute single-use set-up link and returns the session state with `mfa: 'enroll'` and a CSRF token (an enrolment session). Any unusable link: 400 `invalid_token`.
+- `POST /admin/auth/invitations/accept`: **201 now returns the session state** (`StaffSessionState`, `mfa: 'enroll'`) and sets the cookie of an enrolment session (it used to return `{ status: 'ok' }` and ask for a sign-in).
+- `POST /admin/auth/mfa/setup` and `/mfa/enable`: only an enrolment session; a sign-in session gets **403 `enrolment_session_required`**. `/mfa/setup` gained the per-session code limit. `/mfa/enable` replaces the enrolment session with a full one (new id and CSRF token). `/mfa/verify` refuses an enrolment session (409).
+- `POST /admin/staff/:id/mfa/reset`: also voids old links and emails a new set-up link to an active person. Response unchanged.
+
 | Method | Path | Permission |
 |---|---|---|
 | GET | `/admin/auth/session` | staff session or `null` |
 | POST | `/admin/auth/login`, `/admin/auth/logout`, `/admin/auth/password/forgot`, `/admin/auth/password/reset`, `/admin/auth/confirm-password` | — |
 | POST | `/admin/auth/invitations/accept` | invitation token |
-| POST, DELETE | `/admin/auth/rider-link` | staff session (+ rider password) |
+| POST, DELETE | `/admin/auth/rider-link` (**S3**, D5) | staff session (+ rider password) |
 | GET, POST | `/admin/staff`, `/admin/staff/invitations` | `users.view` / `users.invite` |
 | PATCH | `/admin/staff/:id/status`, PUT `/admin/staff/:id/roles` | `users.activate`, `users.roles.manage` (+ confirmation) |
 | POST | `/admin/staff/:id/password-reset`, `/admin/staff/:id/sessions/revoke` | `users.password_reset`, `users.sessions.revoke` |
@@ -230,6 +237,7 @@ Built in S1 (backend, 2026-11-29): staff session, login, logout, forgot/reset, c
 | `POST /auth/login`, `/admin/auth/login` | 5 per minute per email + IP |
 | `POST /auth/register` | 5 per hour per IP |
 | password forgot / email resend | 5 per 10 minutes per email + IP |
+| `POST /admin/auth/enrolment/start`, `/admin/auth/invitations/accept` | 30 per 10 minutes per IP, each endpoint its own counter (owner, 2026-11-29) |
 | contribution create | 30 per day per rider |
 | reports, confirmations | 30 per day per rider |
 | uploads | 60 per hour per account |

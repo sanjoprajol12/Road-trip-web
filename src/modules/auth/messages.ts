@@ -30,7 +30,11 @@ const en = {
   }),
   staffInvitation: (inviter: string, link: string): Mail => ({
     subject: 'You have been invited to the My Ride Nepal staff portal',
-    text: `${inviter} invited you to the My Ride Nepal staff portal.\n\nAccept within 72 hours and choose your password:\n${link}\n\nYou will set up an authenticator app at your first sign-in.`,
+    text: `${inviter} invited you to the My Ride Nepal staff portal.\n\nAccept within 72 hours, choose your password, and set up an authenticator app straight away on the same screen:\n${link}`,
+  }),
+  staffEnrolment: (link: string): Mail => ({
+    subject: 'Set up two-step verification for the staff portal',
+    text: `An administrator reset two-step verification on your My Ride Nepal staff account, and every device was signed out.\n\nUse this link within 15 minutes to set up your authenticator app again. It works once:\n${link}\n\nIf the link has expired, ask an administrator for a new one. If you did not expect this, tell an administrator now.`,
   }),
 };
 

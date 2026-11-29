@@ -25,6 +25,8 @@ export const SESSION_POLICY = {
 } as const;
 /** A staff session waiting for its second factor lives at most this long. */
 export const STAFF_MFA_PENDING_MS = 10 * MIN;
+/** A staff enrolment session (from an enrolment link or an invitation) lives at most this long. */
+export const STAFF_ENROL_MS = 15 * MIN;
 
 export type Audience = keyof typeof SESSION_POLICY;
 
@@ -79,14 +81,14 @@ export async function createSession(
   req: Request,
   audience: Audience,
   accountId: string,
-  opts: { mfaVerified?: boolean; confirmed?: boolean; absoluteExpiresAt?: Date } = {},
+  opts: { mfaVerified?: boolean; confirmed?: boolean; absoluteExpiresAt?: Date; enrol?: boolean } = {},
 ): Promise<NewSession> {
   const policy = SESSION_POLICY[audience];
   const now = Date.now();
   const token = randomToken();
   const pendingMfa = audience === 'staff' && !opts.mfaVerified;
-  const absolute =
-    opts.absoluteExpiresAt ?? new Date(now + (pendingMfa ? STAFF_MFA_PENDING_MS : policy.absoluteMs));
+  const shortMs = opts.enrol ? STAFF_ENROL_MS : STAFF_MFA_PENDING_MS;
+  const absolute = opts.absoluteExpiresAt ?? new Date(now + (pendingMfa ? shortMs : policy.absoluteMs));
   const row = {
     id: sha256(token),
     idleExpiresAt: new Date(Math.min(now + policy.idleMs, absolute.getTime())),
@@ -97,9 +99,12 @@ export async function createSession(
   };
   if (audience === 'rider') await db.insert(riderSessions).values({ ...row, userId: accountId });
   else
-    await db
-      .insert(staffSessions)
-      .values({ ...row, staffAccountId: accountId, mfaVerifiedAt: opts.mfaVerified ? new Date(now) : null });
+    await db.insert(staffSessions).values({
+      ...row,
+      staffAccountId: accountId,
+      mfaVerifiedAt: opts.mfaVerified ? new Date(now) : null,
+      purpose: opts.enrol ? 'enrol' : 'sign_in',
+    });
   return { token, csrfToken: csrfFor(token), absoluteExpiresAt: absolute };
 }
 
@@ -188,7 +193,7 @@ export function sessionMiddleware(ctx: AppContext): RequestHandler {
         emailVerified: row.u.emailVerifiedAt !== null,
         active: row.u.status === 'active',
       };
-      req.auth = authOf('rider', row.s.userId, row.s, token, true);
+      req.auth = authOf('rider', row.s.userId, row.s, token, true, 'sign_in');
     } else {
       const [row] = await db
         .select({ s: staffSessions, status: staffAccounts.status })
@@ -200,7 +205,14 @@ export function sessionMiddleware(ctx: AppContext): RequestHandler {
       const mfaVerified = row.s.mfaVerifiedAt !== null;
       const { isAdmin, permissions } = await staffPermissions(db, row.s.staffAccountId);
       req.identity = { kind: 'staff', staffId: row.s.staffAccountId, isAdmin, permissions, mfaVerified };
-      req.auth = authOf('staff', row.s.staffAccountId, row.s, token, mfaVerified);
+      req.auth = authOf(
+        'staff',
+        row.s.staffAccountId,
+        row.s,
+        token,
+        mfaVerified,
+        row.s.purpose === 'enrol' ? 'enrol' : 'sign_in',
+      );
     }
     next();
 
@@ -235,6 +247,7 @@ function authOf(
   s: { id: string; absoluteExpiresAt: Date; confirmedAt: Date | null },
   token: string,
   mfaVerified: boolean,
+  purpose: 'sign_in' | 'enrol',
 ) {
   return {
     audience,
@@ -244,6 +257,7 @@ function authOf(
     absoluteExpiresAt: s.absoluteExpiresAt,
     confirmedAt: s.confirmedAt,
     mfaVerified,
+    purpose,
   };
 }
 

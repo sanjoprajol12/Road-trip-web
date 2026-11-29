@@ -38,6 +38,9 @@ export function authLimiters(ctx: AppContext) {
     register: limiter(60 * 60_000, limits.register, ip),
     recovery: (scope: string) =>
       limiter(10 * 60_000, limits.recovery, (r) => `${scope}:${email(r)}:${ip(r)}`),
+    // One-time links (staff set-up link, invitation): per IP only, because no email is sent. Higher than
+    // `recovery` so several people behind one office IP can enrol at once (owner, 2026-11-29).
+    tokenLink: (scope: string) => limiter(10 * 60_000, limits.tokenLink, (r) => `${scope}:${ip(r)}`),
     // After sign-in: per session, so a stolen password cannot brute-force the 6-digit code.
     secondFactor: (scope: string) =>
       limiter(60_000, limits.secondFactor, (r) => `${scope}:${r.auth?.sessionId ?? ip(r)}`),

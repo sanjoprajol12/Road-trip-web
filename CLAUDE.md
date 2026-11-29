@@ -34,6 +34,7 @@ A Node.js rebuild of My Ride Nepal, a motorcycle travel planning, rider knowledg
 - All checks, per project: `npm run check` (lint, typecheck, format, tests, build, production audit)
 - Per project: `npm run dev | test | lint | typecheck | build`
 - Browser tests: in the backend repository, `npm run build && npm run start:e2e` (API on :4001, `myridenepal_e2e`); then in `frontend/` or `admin/`, `npm run test:e2e` (`E2E_API_URL` overrides the API address)
+- Admin browser tests (S1.2) also need staff fixtures and the E2E origin: start the API with `ADMIN_URL=http://localhost:4274 npm run start:e2e` (`.env.e2e` sets `BREACHED_PASSWORD_CHECK=false`: no external calls in E2E), run `ADMIN_URL=http://localhost:4274 npm run e2e:staff-fixtures -- --out <file outside the repositories> --sets chromium,firefox,mobile`, then in `admin/` `E2E_STAFF_FIXTURES=<file> npm run test:e2e` within 15 minutes. Rate limits are in memory per API process (30 set-up links and 30 invitation acceptances per 10 minutes per IP); restart the API to reset them
 - Backend tests run only against `myridenepal_test`; E2E only against `myridenepal_e2e`
 - Never `pkill -f` with a pattern that also matches the shell running it; stop servers by port
 

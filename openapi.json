@@ -665,7 +665,7 @@
     },
     "/api/v1/admin/auth/mfa/setup": {
       "post": {
-        "summary": "Start authenticator enrolment: a new TOTP secret (only before enrolment)",
+        "summary": "Start authenticator enrolment: a new TOTP secret (enrolment session only)",
         "tags": ["Staff auth"],
         "responses": {
           "200": {
@@ -680,13 +680,16 @@
           },
           "401": {
             "description": "Not signed in"
+          },
+          "429": {
+            "description": "Too many attempts"
           }
         }
       }
     },
     "/api/v1/admin/auth/mfa/enable": {
       "post": {
-        "summary": "Finish enrolment with a code from the app; returns 10 recovery codes once",
+        "summary": "Finish enrolment with a code from the app (enrolment session only); a new full session and 10 recovery codes, shown once",
         "tags": ["Staff auth"],
         "requestBody": {
           "content": {
@@ -1038,7 +1041,7 @@
     },
     "/api/v1/admin/auth/invitations/accept": {
       "post": {
-        "summary": "Accept a staff invitation (single use, 72 hours) and choose a password (SA-3, P4)",
+        "summary": "Accept a staff invitation (single use, 72 hours), choose a password, and get an enrolment session for MFA set-up (SA-3, P4)",
         "tags": ["Staff auth"],
         "requestBody": {
           "content": {
@@ -1068,26 +1071,52 @@
         },
         "responses": {
           "201": {
-            "description": "Account created; sign in and set up MFA next",
+            "description": "Account created; an enrolment session follows (set up MFA next)",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "data": {
-                      "type": "object",
-                      "properties": {
-                        "status": {
-                          "type": "string",
-                          "const": "ok"
-                        }
-                      },
-                      "required": ["status"],
-                      "additionalProperties": false
-                    }
-                  },
-                  "required": ["data"],
-                  "additionalProperties": false
+                  "$ref": "#/components/schemas/StaffSessionState"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "429": {
+            "description": "Too many attempts"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/auth/enrolment/start": {
+      "post": {
+        "summary": "Open an MFA enrolment link (single use, 15 minutes): an enrolment session that only MFA set-up accepts",
+        "tags": ["Staff auth"],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "minLength": 10,
+                    "maxLength": 200
+                  }
+                },
+                "required": ["token"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Enrolment session; set up the authenticator next",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffSessionState"
                 }
               }
             }
@@ -1466,7 +1495,7 @@
     },
     "/api/v1/admin/staff/{id}/mfa/reset": {
       "post": {
-        "summary": "Clear a staff member’s authenticator (lost device). They enrol again at the next sign-in",
+        "summary": "Clear a staff member’s authenticator (lost device), end their sessions, and email them a 15-minute set-up link (active accounts only)",
         "tags": ["Staff"],
         "description": "Staff permission: `users.manage_staff`",
         "parameters": [

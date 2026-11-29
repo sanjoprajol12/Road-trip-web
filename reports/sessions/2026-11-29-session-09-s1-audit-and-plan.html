@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Session 9: S1 Audit and S1.1</title>
+<style>
+  :root { --page:#ffffff; --surface:#f5f6f7; --line:#e1e4e8; --ink:#16181b; --muted:#575c63; --success:#2f6b3d; --warning:#8a5a00; --danger:#b42318; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--page); color:var(--ink); font:16px/1.55 system-ui, sans-serif; }
+  main { max-width:56rem; margin:0 auto; padding:32px 16px 64px; }
+  h1 { font-size:2rem; line-height:1.15; margin:0 0 4px; }
+  h2 { font-size:1.25rem; margin:40px 0 12px; padding-top:16px; border-top:1px solid var(--line); }
+  h3 { font-size:1.0625rem; margin:24px 0 8px; }
+  .meta { color:var(--muted); margin:0 0 24px; }
+  table { width:100%; border-collapse:collapse; font-size:.9375rem; }
+  th, td { text-align:left; vertical-align:top; padding:8px 12px; border-bottom:1px solid var(--line); }
+  th { font-size:.75rem; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); background:var(--surface); }
+  code { font-size:.875em; overflow-wrap:anywhere; }
+  .ok { color:var(--success); font-weight:600; }
+  .warn { color:var(--warning); font-weight:600; }
+  .bad { color:var(--danger); font-weight:600; }
+  ul, ol { padding-left:20px; }
+  @media (max-width: 640px) { table, thead, tbody, tr, th, td { display:block; } thead { display:none; } td { border:0; padding:4px 12px; } tr { border-bottom:1px solid var(--line); padding:8px 0; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Session 9: S1 Audit and S1.1</h1>
+  <p class="meta">My Ride Nepal (Node rebuild) · <time datetime="2026-11-29">29 November 2026</time> · repositories verified · S1 plan and D1–D6 approved by the owner · S1.1 staff MFA first enrolment implemented and tested locally · uncommitted, waiting for the owner's review · nothing pushed</p>
+
+  <h2>Objective</h2>
+  <p>Verify the final repository state and a fresh clone from GitHub. If both hold, audit S1 (identity and access) against the code and present its implementation plan. Nothing is implemented until the owner approves.</p>
+
+  <h2>Outstanding security gates (not implemented)</h2>
+  <table>
+    <thead><tr><th>Gate</th><th>Must be done before</th><th>Plan</th></tr></thead>
+    <tbody>
+      <tr><td class="bad">Secure first staff MFA enrolment (trust on first use today)</td><td>any real staff account is created</td><td><code>docs/security/STAFF_MFA_ENROLMENT_REMEDIATION.md</code>, 7 tests. Step S1.1 below</td></tr>
+      <tr><td class="bad">Shared PostgreSQL rate-limit counters (per process today)</td><td>any second API instance</td><td><code>docs/security/RATE_LIMIT_PLAN.md</code>, 5 tests. Placement: decision D6</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Repository verification</h2>
+  <table>
+    <thead><tr><th>Check</th><th>Result</th></tr></thead>
+    <tbody>
+      <tr><td>Fetch and compare all three remotes</td><td class="ok">local develop = origin/develop, 0 ahead / 0 behind, working trees clean: Road-trip-web 882b703, Road-trip-front 44fb7ab, Road-trip-admin 951e681</td></tr>
+      <tr><td>Combined repository</td><td class="ok">does not exist locally or on GitHub (R0 cancelled)</td></tr>
+      <tr><td>Fresh clone from GitHub, side by side, each app alone</td><td class="ok">backend 111 tests, frontend 3 + build, admin 3 + build, <code>npm audit</code> 0 in all three</td></tr>
+      <tr><td>E2E API started from the cloned backend</td><td class="ok">yes (process working folder checked)</td></tr>
+      <tr><td>API contract</td><td class="ok">types regenerated in both apps from the cloned <code>openapi.json</code>: identical</td></tr>
+      <tr><td>Browser tests</td><td class="ok">frontend 9 passed, admin 9 passed (chromium, firefox, mobile)</td></tr>
+      <tr><td>Clones after installs, builds and tests</td><td class="ok">clean (<code>git status</code> empty)</td></tr>
+      <tr><td>WebKit, GitHub Actions, live Pwned Passwords</td><td class="warn">not verified (no WebKit libraries, no <code>gh</code> CLI)</td></tr>
+    </tbody>
+  </table>
+  <p>The first run was lost to a machine reboot at 16:38 (which cleared <code>/tmp</code>). It was repeated in full in <code>~/.cache/mrn-freshclone/</code>, and only the second run is reported. That run also resolves the earlier known issue that the pushed web apps did not build from a clean clone.</p>
+
+  <h2>S1 audit: docs compared with code</h2>
+  <table>
+    <thead><tr><th>Area</th><th>Finding</th></tr></thead>
+    <tbody>
+      <tr><td>Backend routes</td><td class="ok">the 42 operations in <code>openapi.json</code> match API_DESIGN's "built" list</td></tr>
+      <tr><td>MFA gap</td><td class="ok">confirmed as documented: password sign-in by a never-enrolled account creates an <code>enroll</code> session, and <code>/mfa/setup</code> accepts it (<code>staff-auth.routes.ts</code> 154–176)</td></tr>
+      <tr><td>Rate-limit gap</td><td class="ok">confirmed: in-memory stores, marked <code>shortcut:</code> in <code>middleware/security.ts</code> and <code>auth/limits.ts</code></td></tr>
+      <tr><td>Role editing (P2)</td><td>not built; <code>roles.is_system</code> already exists, so no schema change is needed</td></tr>
+      <tr><td>Public rider profile (J3)</td><td>not built (<code>GET /riders/:username</code>); <code>users.username</code> exists</td></tr>
+      <tr><td>Frontend and admin</td><td>Phase 3 shells only (health status, staff layout, 404). No screens, no write client (POST with <code>X-CSRF-Token</code>), no message catalogue, no icons package</td></tr>
+      <tr><td class="warn">Doc inconsistency</td><td>the roadmap lists "rider-link" in S1; ACCOUNT_AND_SESSION_POLICY §99 and DATABASE_DESIGN (<code>linked_user_id</code>) say it only feeds no-self-review (S3). Decision D5</td></tr>
+      <tr><td class="warn">Doc gaps</td><td><code>docs/architecture/acceptance/</code> missing (roadmap step 2); no session 8 HTML report; roadmap line 62 still describes the cancelled R0 sequence; G1 and P10 have empty Impl/Test (no content exists yet to prove them)</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Plan: S1 in five steps, one at a time</h2>
+  <p>Each step runs the full workflow (tests, builds, browser check, review, docs, report) and stops for the owner's review before the next one starts. Commits are made per repository, only when the owner asks.</p>
+
+  <h3>S1.1 Staff MFA first-enrolment remediation (backend)</h3>
+  <ul>
+    <li><b>Database</b>, migration 0006: <code>staff_tokens</code> purpose CHECK adds <code>mfa_enrol</code>; <code>staff_sessions.purpose</code> text, not null, default <code>sign_in</code>, CHECK <code>sign_in</code>/<code>enrol</code>.</li>
+    <li><b>API:</b> new public <code>POST /admin/auth/enrolment/start</code> (body: token) exchanges a 15-minute single-use credential for an enrolment session. <code>invitations/accept</code> returns an enrolment session (201 with session state) instead of "sign in next". A password sign-in by a never-enrolled account answers 403 <code>mfa_enrolment_required</code>, with no session and a <code>login_events</code> outcome <code>enrolment_required</code>. <code>/mfa/setup</code> and <code>/mfa/enable</code> accept only enrolment sessions. The administrator's <code>/mfa/reset</code> also emails an enrolment link. Console: <code>staff -- create</code> prints the link, and the new <code>staff -- enrolment-link --email</code> issues another. The OpenAPI document and both apps' types are regenerated.</li>
+    <li><b>Security:</b> the link carries the token in the URL fragment (<code>ADMIN_URL/enrol#token=</code>), stored as SHA-256; a new credential voids older ones; consumption is a single UPDATE; the token never works for password reset or across accounts.</li>
+    <li><b>Tests:</b> the remediation doc's 7 cases, plus a migration test for existing never-enrolled accounts.</li>
+    <li><b>Accepted when:</b> all 7 pass, the existing 111 still pass, and the MFA limitation is removed from the handoff and ACCOUNT_AND_SESSION_POLICY §5.</li>
+  </ul>
+
+  <h3>S1.2 Admin portal: sign-in and own account</h3>
+  <ul>
+    <li><b>Shared groundwork (admin repository only):</b> a write client (<code>apiSend</code> with <code>X-CSRF-Token</code> from the session state, and new tokens taken from rotating responses); a session query with a route guard (navigation only, SA-6); an English message catalogue <code>src/i18n/en.ts</code> mapping API error codes and UI strings (Q-17: no hard-coded text, English fallback, no language switcher until Nepali texts exist); the Button, Field, Form error summary, StatusPanel and Dialog components (design system §7), built as the screens need them.</li>
+    <li><b>Screens:</b> sign-in (password, then authenticator code or recovery code; a 403 <code>mfa_enrolment_required</code> explains "ask an administrator for a set-up link"); enrolment from a link (QR code plus the secret in text, confirm a code, recovery codes shown once with copy and download); invitation acceptance flowing straight into enrolment; forgot and reset password; account (change password, sign out); a warning before the 15-minute idle limit; a sidebar filtered by permissions; the overview keeps the live service status and adds the signed-in name (counts wait for Phase 6/7, as the roadmap says).</li>
+    <li><b>Accepted when:</b> E2E covers invitation to enrolment to sign-in to sign-out, a wrong code, a recovery code, reset, and the refused password-only sign-in of a never-enrolled account; axe reports no violations; keyboard only; works at 360px.</li>
+  </ul>
+
+  <h3>S1.3 Admin portal: staff, roles, riders, audit log</h3>
+  <ul>
+    <li><b>Backend (P2):</b> <code>GET /admin/permissions</code> (the code registry, grouped by module); <code>POST /admin/roles</code>, <code>PATCH /admin/roles/:id</code>, <code>DELETE /admin/roles/:id</code> (<code>roles.manage</code> from the registry, plus a recent password). Nobody grants what they lack (<code>assertCanGrant</code>), <code>admin</code> cannot be edited, built-in roles cannot be deleted, a role still assigned cannot be deleted (409), and every action is audited. Tests include 401/403/404, privilege escalation and validation.</li>
+    <li><b>Screens:</b> staff (list, invite, roles, suspend/activate/deactivate, revoke sessions, send reset link, reset MFA, each with password confirmation and a dialog naming the consequence); roles (list, create, edit permissions, delete); riders (list with status filter and pagination, suspend with reason, reinstate, revoke sessions); audit log (filters, pagination, <code>&lt;time&gt;</code> dates in Asia/Kathmandu). Every data state from design system §8, including "You need <i>X</i> to do this".</li>
+    <li><b>Accepted when:</b> E2E for invite, change roles, suspend a rider, create and edit a role; the last-administrator refusal is shown; axe clean; tables stack on phones.</li>
+  </ul>
+
+  <h3>S1.4 Public website: rider accounts</h3>
+  <ul>
+    <li><b>Shared groundwork (frontend repository, its own copy):</b> write client, session query, English catalogue, the same component set.</li>
+    <li><b>Screens:</b> sign-up (generic "check your email" answer), email confirmation from <code>#token</code> and resend, sign-in, forgot and reset, account (password, sessions with "sign out others", login activity), profile edit (display name, username, home city, bio); the header shows the account menu; unconfirmed riders see a banner (G2).</li>
+    <li><b>Accepted when:</b> E2E covers sign-up to Mailpit confirmation to sign-in, reset, profile save, revoking another session; axe clean; 360px.</li>
+  </ul>
+
+  <h3>S1.5 Public rider profile (J3)</h3>
+  <ul>
+    <li><b>Backend:</b> <code>GET /riders/:username</code> (public): display name, username, home city, bio, joined month. Never the email. Suspended or deactivated riders and unknown usernames answer 404. Tests for each case and for the response leaking no field outside its schema.</li>
+    <li><b>Screen:</b> <code>/riders/:username</code> with not-found and empty-bio states (contributions appear in S6).</li>
+  </ul>
+
+  <h3>Closing S1</h3>
+  <p>Inventory Impl/Test filled in for every S1 row, <code>docs/architecture/acceptance/S1-identity-and-access.md</code> written, the roadmap line 62 text corrected, and a manual keyboard and screen-reader pass (NVDA + Firefox; VoiceOver is not available on this machine and is recorded as unverified).</p>
+
+  <h2>Decisions needed from the owner</h2>
+  <table>
+    <thead><tr><th>#</th><th>Question</th><th>Recommendation</th></tr></thead>
+    <tbody>
+      <tr><td>D1</td><td>QR code on the enrolment screen</td><td><code>qrcode</code> 1.5.4 (MIT), admin only, verified under TD-24 first. Without it, people type a 32-character secret by hand</td></tr>
+      <tr><td>D2</td><td>Dialogs: Radix Dialog (named in the design system) or the browser's <code>&lt;dialog&gt;</code></td><td>native <code>&lt;dialog&gt;</code> with <code>showModal()</code> (built-in focus containment, Esc, inert background): no dependency. Design system §7 updated to match</td></tr>
+      <tr><td>D3</td><td>Icons and accessibility tests</td><td>install <code>lucide-react</code> 1.84 (ISC; already approved, Q-22) and <code>@axe-core/playwright</code> 4.14 (MPL-2.0, dev-only, so it is not shipped), each recorded in TD-24</td></tr>
+      <tr><td>D4</td><td>Rider deactivation, rider detail page and admin-triggered rider password reset are in API_DESIGN but not in the S1 inventory rows</td><td>leave them out of S1 (deactivation fits S13 privacy); no new scope</td></tr>
+      <tr><td>D5</td><td>Staff ↔ rider account link</td><td>move it to S3 with no-self-review, where the docs already place its only use</td></tr>
+      <tr><td>D6</td><td>When to build the shared rate-limit store</td><td>a separate backend step after S1.5 and before any deployment work; until then the deployment shape stays "one API instance"</td></tr>
+    </tbody>
+  </table>
+  <p>The optional out-of-band invitation code (the remediation doc's residual-risk mitigation) is <b>not</b> included unless the owner asks for it.</p>
+
+  <h2>Not in scope</h2>
+  <p>Bookings and payments; paid services; rider MFA; CAPTCHA (Q-25); a Nepali language switcher (no translated texts yet); the overview counts (Phase 6/7); npm workspaces or anything shared between the three repositories.</p>
+
+
+  <h2>Part 2: owner approval and the S1.1 detailed plan</h2>
+  <p>The owner approved D1–D6 and the five-step order, added ten security requirements for S1.1, and asked for its detailed plan before any code. Approved documentation changes made now (no code):</p>
+  <ul>
+    <li><code>docs/architecture/acceptance/S1-identity-and-access.md</code> created: S1.1 criteria A1–A18 with the test that proves each; S1.2–S1.5 criteria in outline, refined when each step starts.</li>
+    <li>Roadmap: R0 text now says it was cancelled and never pushed; S1 sequence, D4 exclusions, link moved to S3, and a new stage <b>R1 Shared rate limits</b> after S1 (D6).</li>
+    <li>Staff ↔ rider link moved to S3 in the inventory, roadmap, API_DESIGN and DATABASE_DESIGN (D5). The column was never built.</li>
+    <li>DESIGN_SYSTEM §7 Dialog: native <code>&lt;dialog&gt;</code> (D2). New TD-27 records D1–D3 (dependencies are still verified under TD-24 at install time, in S1.2).</li>
+  </ul>
+  <p><b>Code inspected for S1.1:</b> <code>sessions.ts</code> (session creation, rotation, middleware, no sliding before MFA), <code>support.ts</code> (<code>issueToken</code> voids older tokens; <code>consumeToken</code> is one conditional UPDATE), <code>staff-auth.routes.ts</code>, <code>accounts.routes.ts</code> MFA reset, <code>console.ts</code>, <code>cli/staff.ts</code>, <code>limits.ts</code>, <code>logger.ts</code> (bodies not logged; <code>*.token</code> and <code>*.secret</code> redacted), migrations 0004–0005, and <code>tests/auth-staff.test.ts</code>. Its sign-in helper enrols at the first password sign-in, so it must change. Staff accounts in the databases: dev 0, e2e 0.</p>
+  <p>The full S1.1 plan (migration, token lifecycle, API changes, flows, console, controls, tests, rollback) is in the session 9 chat and summarised in <code>handoff.md</code>. The criteria it must meet are A1–A18.</p>
+  <p class="warn">Session 8 HTML report: missing. It was never written, and no session evidence is available to write it from. It is recorded as missing, not reconstructed.</p>
+
+
+  <h2>Part 3: S1.1 implementation (owner approval: Option 1, three repositories)</h2>
+  <p>Repository checked before coding: <code>backend/</code> is Road-trip-web, <code>develop</code> 882b703 = origin, 9 uncommitted documentation entries (backed up to <code>~/.cache/mrn-s11-backup/</code> first, none overwritten). <code>my-ride-nepal</code> was not used. No real staff account was created. Nothing was committed or pushed.</p>
+
+  <h3>Migration 0006_staff_mfa_enrolment (generated from the schema, reviewed; no grant changes)</h3>
+  <pre>ALTER TABLE &quot;login_events&quot; DROP CONSTRAINT &quot;login_events_outcome&quot;;
+ALTER TABLE &quot;staff_tokens&quot; DROP CONSTRAINT &quot;staff_tokens_purpose&quot;;
+ALTER TABLE &quot;staff_sessions&quot; ADD COLUMN &quot;purpose&quot; text DEFAULT &#x27;sign_in&#x27; NOT NULL;
+ALTER TABLE &quot;login_events&quot; ADD CONSTRAINT &quot;login_events_outcome&quot; CHECK (&quot;login_events&quot;.&quot;outcome&quot; in (&#x27;success&#x27;, &#x27;bad_credentials&#x27;, &#x27;account_inactive&#x27;, &#x27;mfa_success&#x27;, &#x27;mfa_failed&#x27;, &#x27;enrolment_required&#x27;));
+ALTER TABLE &quot;staff_sessions&quot; ADD CONSTRAINT &quot;staff_sessions_purpose&quot; CHECK (&quot;staff_sessions&quot;.&quot;purpose&quot; in (&#x27;sign_in&#x27;, &#x27;enrol&#x27;));
+ALTER TABLE &quot;staff_sessions&quot; ADD CONSTRAINT &quot;staff_sessions_enrol_unverified&quot; CHECK (&quot;staff_sessions&quot;.&quot;purpose&quot; = &#x27;sign_in&#x27; or &quot;staff_sessions&quot;.&quot;mfa_verified_at&quot; is null);
+ALTER TABLE &quot;staff_tokens&quot; ADD CONSTRAINT &quot;staff_tokens_purpose&quot; CHECK (&quot;staff_tokens&quot;.&quot;purpose&quot; in (&#x27;password_reset&#x27;, &#x27;mfa_enrol&#x27;));</pre>
+  <p>Release note: never-enrolled staff accounts at deployment: dev 0, e2e 0 (none to send links to). Applied to <code>myridenepal_test</code> (test setup) and <code>myridenepal_e2e</code> (<code>npm run db:migrate:e2e</code>). <b>Not applied to dev</b> (run <code>npm run db:migrate</code> before <code>npm run dev</code>).</p>
+
+  <h3>Changed files</h3>
+  <ul>
+    <li><b>Road-trip-web (backend):</b> <code>database/migrations/0006_staff_mfa_enrolment.sql</code>, <code>meta/0006_snapshot.json</code>, <code>meta/_journal.json</code>; new <code>src/modules/auth/enrolment.ts</code>; <code>src/modules/auth/{staff-auth.routes,sessions,support,messages,auth.tables}.ts</code>; <code>src/modules/admin/{accounts.routes,console}.ts</code>; <code>src/cli/staff.ts</code>; <code>src/types/express.d.ts</code>; <code>openapi.json</code>; <code>tests/auth-staff.test.ts</code>; <code>README.md</code>; docs (acceptance, remediation, account and session policy, security architecture, API and database design, roadmap, inventory, risks) and <code>handoff.md</code>.</li>
+    <li><b>Road-trip-front and Road-trip-admin:</b> only <code>src/lib/api/schema.d.ts</code>, regenerated (identical in both; 69 lines added, 11 removed). Required: their CI fails on any difference from the backend contract.</li>
+  </ul>
+
+  <h3>Acceptance criteria: evidence</h3>
+  <table>
+    <thead><tr><th>#</th><th>Criterion</th><th>Test (tests/auth-staff.test.ts)</th><th>Result</th></tr></thead>
+    <tbody>
+      <tr><td>A1</td><td>Password-only sign-in of a never-enrolled account: 403, no cookie, no session row, <code>enrolment_required</code> recorded</td><td>A1: refuses password-only sign-in before enrolment, with no session</td><td class="ok">passed</td></tr>
+      <tr><td>A2, A3</td><td>Set-up and enable only in an enrolment session; that session reaches no permission route, confirm-password or password change</td><td>A2/A3: accepts enrolment only in an enrolment session, which reaches nothing else</td><td class="ok">passed</td></tr>
+      <tr><td>A4</td><td>Invitation → enrolment session; enable gives a new id and CSRF token, deletes the old row, the old cookie is refused, 8 h ± 5 s</td><td>A4: invitation leads straight into enrolment, and enabling replaces the session</td><td class="ok">passed</td></tr>
+      <tr><td>A5</td><td>32 random bytes, SHA-256 only, plaintext in no column</td><td>A5: stores enrolment credentials as SHA-256 of 32 random bytes only</td><td class="ok">passed</td></tr>
+      <tr><td>A6</td><td>Bound to account and purpose; reset ↔ enrolment tokens refused; enrolled and suspended refused</td><td>A6: binds enrolment credentials to the account and purpose</td><td class="ok">passed</td></tr>
+      <tr><td>A7</td><td>15 min ± 5 s at issue; refused once expired</td><td>A7: expires enrolment credentials after 15 minutes</td><td class="ok">passed</td></tr>
+      <tr><td>A8</td><td>Single use</td><td>A8: uses an enrolment credential once</td><td class="ok">passed</td></tr>
+      <tr><td>A8b</td><td>5 simultaneous starts: exactly one 200, one session, link used</td><td>A8b concurrency: simultaneous enrolment starts give exactly one session</td><td class="ok">passed</td></tr>
+      <tr><td>A8c</td><td>Reset during enrolment ends the session; old link refused; only the emailed link works</td><td>A8c concurrency: an MFA reset during enrolment ends it; only the new link works</td><td class="ok">passed</td></tr>
+      <tr><td>A8d</td><td>Start racing reset (5 races) and forced reset-first order</td><td>A8d concurrency: …racing… ; A8d concurrency (reset wins)</td><td class="ok">passed</td></tr>
+      <tr><td>A8e</td><td>Enable racing reset (5 races) and forced reset-first order</td><td>A8e concurrency: …racing… ; A8e concurrency (reset wins)</td><td class="ok">passed</td></tr>
+      <tr><td>A8f</td><td>Account-row lock first in issue, start, set-up, enable and reset</td><td>code review below + the reset-wins tests (fail without the lock: checked)</td><td class="ok">passed</td></tr>
+      <tr><td>A9</td><td>New link voids the old one and ends its enrolment session</td><td>A9: a new enrolment link voids the old one and ends its enrolment session</td><td class="ok">passed</td></tr>
+      <tr><td>A10</td><td>Enrolment session ≤ 15 min, not extended; CHECK refuses a verified enrolment session</td><td>A10: keeps enrolment sessions short and unverifiable</td><td class="ok">passed</td></tr>
+      <tr><td>A11</td><td>Admin reset emails a link, ends sessions; old authenticator refused; suspended: no link</td><td>A11: administrator MFA reset emails a set-up link; the old authenticator stops working</td><td class="ok">passed</td></tr>
+      <tr><td>A12</td><td>Console link enrols the first administrator end to end; console reset</td><td>A12: the console link enrols the first administrator end to end + CLI run (below)</td><td class="ok">passed</td></tr>
+      <tr><td>A13</td><td>Audit and sign-in history for each step, with the link channel</td><td>A13/A14: audits each step and keeps every secret out of audit rows and logs</td><td class="ok">passed</td></tr>
+      <tr><td>A14</td><td>No link, invitation, secret, URI, code, password or recovery code in any audit row or any log line at <code>trace</code></td><td>A13/A14 (same test)</td><td class="ok">passed</td></tr>
+      <tr><td>A15</td><td>Enrolment start rate-limited (third attempt 429 with a limit of 2)</td><td>A15: rate-limits enrolment starts</td><td class="ok">passed</td></tr>
+      <tr><td>A16</td><td>10 codes once; only hashes stored; never returned again</td><td>A16: shows recovery codes once and stores only their hashes</td><td class="ok">passed</td></tr>
+      <tr><td>A17</td><td>Migration 0006 constraints present in <code>_test</code> and <code>_e2e</code></td><td>A17: migration 0006 added the enrolment constraints + migrate output</td><td class="ok">passed</td></tr>
+      <tr><td>A18</td><td>Existing suite unchanged in outcome</td><td>132 passed = 111 + 21 new; 4 existing tests adapted, none removed</td><td class="ok">passed</td></tr>
+    </tbody>
+  </table>
+
+  <h3>Checks</h3>
+  <table>
+    <thead><tr><th>Check</th><th>Result</th></tr></thead>
+    <tbody>
+      <tr><td>backend <code>npm run check</code> (lint, types, format, tests, build, audit)</td><td class="ok">exit 0; 132 tests passed; 0 vulnerabilities</td></tr>
+      <tr><td>frontend and admin <code>npm run check</code></td><td class="ok">exit 0; 3 + 3 tests; builds; 0 vulnerabilities</td></tr>
+      <tr><td>OpenAPI drift</td><td class="ok">regenerated; drift test passes; 42 → 43 operations</td></tr>
+      <tr><td>Browser smoke tests against the new API (E2E database migrated)</td><td class="ok">frontend 9, admin 9 (chromium, firefox, mobile)</td></tr>
+      <tr><td>Race outcomes, measured</td><td class="warn">natural races resolved "request first" 15 of 15 times, so the reset-first order is forced by the two "reset wins" tests (they wait until <code>pg_stat_activity</code> shows the request blocked on the lock)</td></tr>
+      <tr><td>Mutation check</td><td class="ok">removing the account lock from enrolment start makes "A8d (reset wins)" fail; the file was restored and re-checked</td></tr>
+      <tr><td>Console command on <code>myridenepal_test</code> (throwaway account, deleted after)</td><td class="ok"><code>create</code>, <code>enrolment-link</code> and <code>reset-mfa</code> each printed a link; afterwards exactly one usable link</td></tr>
+      <tr><td>Flaky unrelated test</td><td class="warn">"encrypts with AES-GCM and refuses tampering" failed once (its tamper step changes nothing in about 1 run in 256); 30 reruns passed; not changed (outside S1.1)</td></tr>
+    </tbody>
+  </table>
+
+  <h3>API contract and generated types</h3>
+  <ul>
+    <li><b>Added:</b> <code>POST /api/v1/admin/auth/enrolment/start</code>.</li>
+    <li><b>Changed:</b> <code>invitations/accept</code> 201 body is now <code>StaffSessionState</code> (was <code>{status:'ok'}</code>) and sets the cookie; <code>login</code> answers 403 <code>mfa_enrolment_required</code> for never-enrolled accounts and its 200 always says <code>mfa: 'verify'</code>; <code>mfa/setup</code> and <code>mfa/enable</code> answer 403 <code>enrolment_session_required</code> to sign-in sessions, and <code>mfa/setup</code> gained a 429; <code>staff/:id/mfa/reset</code> also emails a link. The new 403 codes are documented in API_DESIGN (the registry lists only generic 401/403 per route, as before).</li>
+    <li>No web screen calls these routes yet, so nothing in the web apps breaks.</li>
+  </ul>
+
+  <h3>Concurrency and security review</h3>
+  <ul>
+    <li><b>Lock order:</b> every issue, start, set-up, enable and reset (admin and console) takes <code>SELECT … FROM staff_accounts … FOR UPDATE</code> first, so they serialise per account. Enrolment start reads the token's account id, locks, then consumes with one conditional UPDATE: a reset or newer link that committed meanwhile has deleted the token. Enable re-checks its own session row after the lock, so a reset that committed first makes it fail. A reset after enable clears what enable wrote.</li>
+    <li><b>Tokens:</b> <code>randomBytes(32)</code> base64url (256 bits), SHA-256 at rest, purpose CHECK in the database, 15 minutes in SQL, single conditional UPDATE, older links deleted on issue, generic <code>invalid_token</code> for every failure.</li>
+    <li><b>Sessions:</b> enrolment sessions are a separate <code>purpose</code>, never extended, at most 15 minutes, and the database refuses one marked MFA-verified. Enable rotates to a new 8 h session; the old cookie is refused.</li>
+    <li><b>No secret stored or logged:</b> audit rows hold ids and the link channel only; request bodies are never logged (pino-http default) and <code>*.token</code> / <code>*.secret</code> are redacted. Console links go to the terminal only.</li>
+    <li><b>Finding (not fixed, outside S1.1):</b> emails are queued through pg-boss, so every emailed link, including the set-up link of an administrator reset, is stored in plain text in <code>pgboss.job</code> while queued and for 7 days after sending (default <code>deleteAfterSeconds</code>). Recommended follow-up: encrypt queued mail bodies, or at least shorten retention for the email queue. Needs the owner's approval.</li>
+  </ul>
+
+  <h3>Reverse migration (test database only)</h3>
+  <pre>-- Reverse of 0006_staff_mfa_enrolment. Test database only. Runs as mrn_owner in one transaction.
+BEGIN;
+DELETE FROM staff_tokens   WHERE purpose = &#x27;mfa_enrol&#x27;;            -- enrolment links cannot exist under the old CHECK
+DELETE FROM staff_sessions WHERE purpose = &#x27;enrol&#x27;;                -- enrolment sessions would become normal MFA-pending sessions
+DELETE FROM login_events   WHERE outcome = &#x27;enrolment_required&#x27;;   -- not allowed by the old CHECK
+ALTER TABLE staff_sessions DROP CONSTRAINT staff_sessions_enrol_unverified;
+ALTER TABLE staff_sessions DROP CONSTRAINT staff_sessions_purpose;
+ALTER TABLE staff_sessions DROP COLUMN purpose;
+ALTER TABLE staff_tokens DROP CONSTRAINT staff_tokens_purpose;
+ALTER TABLE staff_tokens ADD CONSTRAINT staff_tokens_purpose CHECK (purpose in (&#x27;password_reset&#x27;));
+ALTER TABLE login_events DROP CONSTRAINT login_events_outcome;
+ALTER TABLE login_events ADD CONSTRAINT login_events_outcome CHECK (outcome in (&#x27;success&#x27;, &#x27;bad_credentials&#x27;, &#x27;account_inactive&#x27;, &#x27;mfa_success&#x27;, &#x27;mfa_failed&#x27;));
+DELETE FROM drizzle.__drizzle_migrations WHERE created_at = 1795957248814;  -- 0006 journal &quot;when&quot;
+COMMIT;
+</pre>
+  <table>
+    <thead><tr><th>Step</th><th>Result</th></tr></thead>
+    <tbody>
+      <tr><td>Before</td><td>57 enrolment links, 4 enrolment sessions, 49 <code>enrolment_required</code> events, 3,376 audit rows, 7 migration records</td></tr>
+      <tr><td>Applied as <code>mrn_owner</code> on <code>myridenepal_test</code></td><td class="ok">one transaction, no error</td></tr>
+      <tr><td>After</td><td class="ok">those rows deleted; audit rows unchanged (3,376; append-only, the new action names stay as history); 6 migration records; old CHECKs restored; <code>purpose</code> column gone; an <code>mfa_enrol</code> insert is refused</td></tr>
+      <tr><td>Previous code on the reversed schema</td><td class="ok">commit 882b703 in a temporary worktree: 111 of 111 tests passed (worktree removed)</td></tr>
+      <tr><td>Forward again</td><td class="ok">0006 re-applied by the test setup; 132 of 132 passed</td></tr>
+    </tbody>
+  </table>
+  <p>Exact behaviour: the reverse deletes data the old schema cannot hold (set-up links, enrolment sessions and their sign-in events); people mid-enrolment would need a new link after re-deploying 0006. It is kept outside the repository (<code>~/.cache/mrn-s11-backup/0006_reverse.sql</code>) unless the owner wants it committed.</p>
+
+  <h3>Remaining limitations</h3>
+  <ul>
+    <li>Rate limits are per process until R1: one API instance only.</li>
+    <li>Plain-text links in the pg-boss job table (finding above).</li>
+    <li>An administrator reset of a suspended account sends no link; reset again after reactivating.</li>
+    <li>Residual (by design): whoever controls the invited mailbox during the 72 hours can accept and enrol.</li>
+    <li>Not verified: WebKit, GitHub Actions, VoiceOver; the dev database is not migrated.</li>
+  </ul>
+
+  <h2>Changes this session</h2>
+  <ul>
+    <li><code>handoff.md</code>: session 9 section; the clean-clone known issue marked resolved.</li>
+    <li>This report.</li>
+    <li>Part 2: the acceptance criteria file; roadmap, inventory, API_DESIGN, DATABASE_DESIGN, DESIGN_SYSTEM and TECHNICAL_DECISIONS (TD-27) edits listed above.</li>
+    <li>Part 3: the S1.1 code, migration, tests and documentation listed above; generated API types in Road-trip-front and Road-trip-admin.</li>
+    <li>No commits, nothing pushed, no real staff account. Everything is uncommitted and waiting for the owner's review.</li>
+  </ul>
+</main>
+</body>
+</html>

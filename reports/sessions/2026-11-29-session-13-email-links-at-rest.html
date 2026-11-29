@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Session 13: Email Links at Rest</title>
+<style>
+  :root { --page:#ffffff; --surface:#f5f6f7; --line:#e1e4e8; --ink:#16181b; --muted:#575c63; --success:#2f6b3d; --warning:#8a5a00; --danger:#b42318; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--page); color:var(--ink); font:16px/1.55 system-ui, sans-serif; }
+  main { max-width:56rem; margin:0 auto; padding:32px 16px 64px; }
+  h1 { font-size:2rem; line-height:1.15; margin:0 0 4px; }
+  h2 { font-size:1.25rem; margin:40px 0 12px; padding-top:16px; border-top:1px solid var(--line); }
+  h3 { font-size:1.0625rem; margin:24px 0 8px; }
+  .meta { color:var(--muted); margin:0 0 24px; }
+  table { width:100%; border-collapse:collapse; font-size:.9375rem; }
+  th, td { text-align:left; vertical-align:top; padding:8px 12px; border-bottom:1px solid var(--line); }
+  th { font-size:.75rem; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); background:var(--surface); }
+  code { font-size:.875em; overflow-wrap:anywhere; }
+  .ok { color:var(--success); font-weight:600; }
+  .warn { color:var(--warning); font-weight:600; }
+  .bad { color:var(--danger); font-weight:600; }
+  ul, ol { padding-left:20px; }
+  @media (max-width: 640px) { table, thead, tbody, tr, th, td { display:block; } thead { display:none; } td { border:0; padding:4px 12px; } tr { border-bottom:1px solid var(--line); padding:8px 0; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Session 13: Email Links at Rest</h1>
+  <p class="meta">My Ride Nepal (Node rebuild) · <time datetime="2026-11-29">29 November 2026</time> · queued emails encrypted, deterministic AES test, 429 regression test · tested locally, uncommitted, waiting for the owner's review · nothing committed or pushed</p>
+
+  <h2>Goal</h2>
+  <p>Before S1.2b: (1) investigate whether pg-boss stores email jobs, and so active set-up and invitation links, readable in its tables, and fix it with encryption at rest after examining the existing utilities, keys, retries, retention, logging and older jobs; (2) make the AES-GCM tampering test deterministic without weakening it; (3) prove that a valid link refused with HTTP 429 is not consumed and works once the limit allows another request.</p>
+
+  <h2>Current State</h2>
+  <table>
+    <thead><tr><th>Repository</th><th>State</th></tr></thead>
+    <tbody>
+      <tr><td>backend (Road-trip-web)</td><td><code>develop</code> 882b703 = origin; uncommitted: S1.1, S1.2 support, session 12 and this session's changes</td></tr>
+      <tr><td>frontend (Road-trip-front)</td><td>44fb7ab = origin; unchanged in this session</td></tr>
+      <tr><td>admin (Road-trip-admin)</td><td>951e681 = origin; unchanged in this session</td></tr>
+    </tbody>
+  </table>
+  <p>Security gates: the S1.1 fix counts only after review and commit; rate limits are in memory until R1 (one API instance). No real staff account.</p>
+
+  <h2>1. Investigation: email jobs in pg-boss</h2>
+  <table>
+    <thead><tr><th>Question</th><th>Finding</th></tr></thead>
+    <tbody>
+      <tr><td>Where are jobs stored?</td><td><code>pgboss.job</code>, <code>data jsonb</code>; the API queued <code>{{to, subject, text}}</code> as is</td></tr>
+      <tr><td>Can active links be read?</td><td class="bad">Yes. <code>myridenepal_e2e</code> held a waiting <code>email.send</code> job whose text contained a live <code>#token=</code> link; the app role has SELECT on the table, so any app-level database access (or SQL injection) could read links</td></tr>
+      <tr><td>Retention</td><td>queue <code>email.send</code>: <code>retention_seconds</code> 1,209,600 (waiting up to 14 days), <code>deletion_seconds</code> 604,800 (finished kept 7 days); retries 5 with backoff</td></tr>
+      <tr><td>Logging and errors</td><td>the API and worker log no email content; pino-http logs no bodies; a failed job's <code>output</code> holds the thrown error, so errors must not contain the message (a <code>JSON.parse</code> error would quote it)</td></tr>
+      <tr><td>Existing utilities</td><td><code>encrypt</code>/<code>decrypt</code> in <code>crypto.ts</code>: AES-256-GCM over Node's <code>crypto</code>, reviewed in S1; <b>gap found:</b> <code>decrypt</code> did not pin the tag length, and GCM accepts truncated tags unless told otherwise</td></tr>
+      <tr><td>Keys</td><td><code>MFA_ENCRYPTION_KEY</code> (32 bytes hex) exists everywhere (dev, test, E2E, CI); no other encryption key is configured</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Changes Made</h2>
+  <h3>Encryption at rest (TD-28)</h3>
+  <ul>
+    <li>The job now holds only <code>{{ v: 1, sealed }}</code>: the whole message encrypted with the existing helper. No address, subject, text or link stays readable, before or after sending, or after failing.</li>
+    <li><b>Key:</b> HKDF-SHA256 (Node's <code>hkdfSync</code>) from <code>MFA_ENCRYPTION_KEY</code>, label <code>mrn email job v1</code>: a different key from the TOTP secrets', and no new setting to provision. <b>Rotation:</b> rotating the MFA key rotates this one; drain the email queue first (a job sealed with the old key fails after its retries, without content). A dedicated key can replace the derivation later without a format change.</li>
+    <li><b>Retries:</b> decrypted at each attempt. <b>Failures:</b> a fixed message, never the content.</li>
+    <li><b>Older jobs:</b> plain jobs are still delivered; at start-up the worker encrypts waiting plain jobs and deletes finished ones (history that holds plain links). Idempotent.</li>
+    <li><b>Hardening:</b> <code>decrypt</code> requires a 12-byte IV and a 16-byte tag (<code>authTagLength: 16</code>).</li>
+    <li>No new cryptographic code: only the existing helper and Node's standard HKDF.</li>
+  </ul>
+  <h3>Deterministic AES-GCM test</h3>
+  <ul>
+    <li>The old test replaced the last two base64url characters with <code>AA</code>; when they already were <code>AA</code> (about 1 run in 256), nothing changed and decryption rightly succeeded. The new test decodes the value and flips one bit in <b>every byte position</b> of the IV, the tag and the ciphertext (a helper that refuses to return an unchanged value); each must fail. A second test refuses a truncated tag and malformed values.</li>
+  </ul>
+  <h3>429 regression test</h3>
+  <ul>
+    <li>With a limit of 1: a bogus request uses the allowance; then the valid set-up link and the valid invitation each get 429 and stay unused (no session, no account, no audit entry). After a 10-minute jump of a Date-only fake clock (real timers, real database clock), each works once, and then answers 400.</li>
+  </ul>
+
+  <h2>Active Files</h2>
+  <ul>
+    <li>backend code: <code>src/jobs/email.ts</code>, <code>src/server.ts</code>, <code>src/worker.ts</code>, <code>src/modules/auth/crypto.ts</code></li>
+    <li>backend tests: <code>tests/jobs.test.ts</code>, <code>tests/auth-units.test.ts</code>, <code>tests/helpers.ts</code>, <code>tests/auth-staff.test.ts</code></li>
+    <li>backend docs: <code>docs/security/ACCOUNT_AND_SESSION_POLICY.md</code> §4, <code>docs/security/SECURITY_ARCHITECTURE.md</code> §5, <code>docs/architecture/TECHNICAL_DECISIONS.md</code> (TD-28), <code>docs/architecture/acceptance/S1-identity-and-access.md</code> (A14b, A15b), <code>handoff.md</code>, this report</li>
+    <li>frontend, admin: none</li>
+  </ul>
+
+  <h2>Tests</h2>
+  <table>
+    <thead><tr><th>Check</th><th>Result</th></tr></thead>
+    <tbody>
+      <tr><td>jobs: ciphertext only in the table (no address, subject, text or link); opens back to the message</td><td class="ok">passed</td></tr>
+      <tr><td>jobs: wrong key, flipped ciphertext bit, flipped tag bit, valid ciphertext that is not JSON: fixed error, no content</td><td class="ok">passed</td></tr>
+      <tr><td>jobs: plain job queued the old way is still delivered (Mailpit)</td><td class="ok">passed</td></tr>
+      <tr><td>jobs: start-up seals waiting plain jobs, deletes finished ones, idempotent</td><td class="ok">passed</td></tr>
+      <tr><td>AES-GCM: every bit position of IV, tag and ciphertext refused; truncated tag and malformed values refused</td><td class="ok">passed; 25 repeated runs, 0 failures</td></tr>
+      <tr><td>429 does not consume a set-up link or an invitation; both work once after the window</td><td class="ok">passed</td></tr>
+      <tr><td>backend <code>npm run check</code></td><td class="ok">exit 0: 143 tests (137 + 6), build, 0 vulnerabilities</td></tr>
+      <tr><td>frontend and admin <code>npm run check</code></td><td class="ok">exit 0: 3 and 27 tests, 0 vulnerabilities</td></tr>
+      <tr><td>OpenAPI drift</td><td class="ok"><code>openapi.json</code> unchanged; both apps' types identical</td></tr>
+      <tr><td>Browser E2E (Chromium, Firefox, mobile)</td><td class="ok">admin 27 passed (fixture file deleted after), frontend 9 passed</td></tr>
+      <tr><td>Worker on <code>myridenepal_e2e</code> (local Mailpit only)</td><td class="ok">before: 1 waiting job with a plain link; after: that job encrypted, then delivered; no email job holds a plain link</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Failed Attempts</h2>
+  <ul>
+    <li>My first tamper case in the new job test edited the last base64url character: the same flaw as the old AES test. Replaced by the bit-flip helper before anything was reported.</li>
+    <li>A regular-expression edit swallowed the "not JSON" test case; lint caught the unused import; the case was restored.</li>
+  </ul>
+
+  <h2>Known Issues</h2>
+  <ul>
+    <li>The email key rotates with <code>MFA_ENCRYPTION_KEY</code> (documented trade-off; drain the queue first). A dedicated key is a later option.</li>
+    <li>An old API process still running during a deploy could queue a plain job; the worker delivers it, and the next worker start deletes it once finished. Deploy the API and the worker together.</li>
+    <li>Rate limits are in memory until R1; admin CI fails until the backend is pushed; admin <code>develop</code> commit 8a8c7f5 has a Claude co-author trailer; Firefox axe crash; NVDA, VoiceOver and local WebKit unverified; dev database not migrated to 0006; session 8 report missing.</li>
+  </ul>
+
+  <h2>Next Steps</h2>
+  <ol>
+    <li>Owner: review sessions 9, 11, 12 and 13, including TD-28's key choice.</li>
+    <li>Owner: commit each repository; push backend first, then frontend, then admin; watch the workflows.</li>
+    <li>Owner, locally: <code>npm run db:migrate</code> before <code>npm run dev</code>; restart the worker after deploying so it seals any older jobs.</li>
+    <li>Then S1.2b, after approval.</li>
+  </ol>
+</main>
+</body>
+</html>

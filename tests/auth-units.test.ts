@@ -17,6 +17,7 @@ import {
   pwnedPasswordsCheck,
   verifyPassword,
 } from '../src/modules/auth/password.js';
+import { flipBit } from './helpers.js';
 
 describe('TOTP (RFC 6238)', () => {
   // RFC 6238 appendix B, SHA-1 secret "12345678901234567890": 8-digit 94287082 at T=59 → last 6 digits.
@@ -50,9 +51,28 @@ describe('secrets at rest', () => {
     const sealed = encrypt('JBSWY3DPEHPK3PXP', key);
     expect(sealed).not.toContain('JBSWY3DP');
     expect(decrypt(sealed, key)).toBe('JBSWY3DPEHPK3PXP');
-    const [iv, tag, data] = sealed.split('.');
-    expect(() => decrypt([iv, tag, data!.slice(0, -2) + 'AA'].join('.'), key)).toThrow();
+    // One real bit flipped in every byte position of every part: each must fail authentication.
+    const [iv, tag, data] = sealed.split('.').map((p) => Buffer.from(p, 'base64url'));
+    for (const [part, length] of [
+      ['iv', iv!.length],
+      ['tag', tag!.length],
+      ['data', data!.length],
+    ] as const)
+      for (let byte = 0; byte < length; byte++) {
+        const altered = flipBit(sealed, part, byte);
+        expect(altered).not.toBe(sealed);
+        expect(() => decrypt(altered, key)).toThrow();
+      }
     expect(() => decrypt(sealed, 'cd'.repeat(32))).toThrow();
+  });
+
+  it('refuses a truncated authentication tag or a malformed value', () => {
+    const sealed = encrypt('JBSWY3DPEHPK3PXP', key);
+    const [iv, tag, data] = sealed.split('.');
+    const short = Buffer.from(tag!, 'base64url').subarray(0, 12).toString('base64url');
+    expect(() => decrypt([iv, short, data].join('.'), key)).toThrow('malformed ciphertext');
+    expect(() => decrypt(`${iv}.${tag}`, key)).toThrow();
+    expect(() => decrypt('not-sealed', key)).toThrow();
   });
 
   it('derives a CSRF token that differs per session and does not reveal it', () => {
@@ -113,6 +133,13 @@ describe('breached-password check (k-anonymity)', () => {
   it('passes an unlisted password and ignores padding entries with count 0', async () => {
     const check = pwnedPasswordsCheck(fakeFetch('1E4C9B93F3F0682250B6CF8331B7EE68FD8:0', []));
     expect(await check('password')).toBe(false);
+  });
+
+  it('fails open (and reports) when the service answers with an error status', async () => {
+    const errors: unknown[] = [];
+    const failing = (async () => new Response('busy', { status: 503 })) as typeof fetch;
+    expect(await pwnedPasswordsCheck(failing, (e) => errors.push(e))('password')).toBe(false);
+    expect(String(errors[0])).toContain('503');
   });
 
   it('fails open (and reports) when the service is down', async () => {

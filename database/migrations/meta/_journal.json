@@ -43,6 +43,13 @@
       "when": 1795930327266,
       "tag": "0005_built_in_roles",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1795957248814,
+      "tag": "0006_staff_mfa_enrolment",
+      "breakpoints": true
     }
   ]
 }

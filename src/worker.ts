@@ -1,6 +1,7 @@
 import { loadEnv } from './config/env.js';
 import { createMailer } from './common/mail.js';
-import { ensureEmailQueue, workEmails } from './jobs/email.js';
+import { createDatabase } from './database/client.js';
+import { emailJobKey, ensureEmailQueue, sealPlainEmailJobs, workEmails } from './jobs/email.js';
 import { createQueue } from './jobs/queue.js';
 import { createLogger } from './logger.js';
 
@@ -12,9 +13,16 @@ const mailer = createMailer(env);
 
 queue.on('error', (err) => logger.error({ err }, 'queue error'));
 
+const mailKey = emailJobKey(env.MFA_ENCRYPTION_KEY);
+
 await queue.start();
 await ensureEmailQueue(queue);
-await workEmails(queue, mailer);
+// Emails queued before session 13 were stored in plain text: encrypt the waiting ones, delete finished ones.
+const database = createDatabase(env.DATABASE_URL);
+const plain = await sealPlainEmailJobs(database.db, mailKey);
+await database.pool.end();
+if (plain.sealed || plain.deleted) logger.info(plain, 'plain email jobs sealed or deleted');
+await workEmails(queue, mailer, mailKey);
 logger.info('worker started');
 
 async function shutdown(signal: string) {

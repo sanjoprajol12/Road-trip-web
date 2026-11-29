@@ -112,7 +112,7 @@ export const loginEvents = pgTable(
     check('login_events_account_type', sql`${t.accountType} in ('rider', 'staff')`),
     check(
       'login_events_outcome',
-      sql`${t.outcome} in ('success', 'bad_credentials', 'account_inactive', 'mfa_success', 'mfa_failed')`,
+      sql`${t.outcome} in ('success', 'bad_credentials', 'account_inactive', 'mfa_success', 'mfa_failed', 'enrolment_required')`,
     ),
   ],
 );
@@ -159,8 +159,15 @@ export const staffSessions = pgTable(
     confirmedAt: at(),
     userAgent: text(),
     ipHmac: text(),
+    // `enrol`: created only from an enrolment link or an accepted invitation; accepted only by MFA set-up.
+    purpose: text().notNull().default('sign_in'),
   },
-  (t) => [index('staff_sessions_staff_account_id_idx').on(t.staffAccountId)],
+  (t) => [
+    index('staff_sessions_staff_account_id_idx').on(t.staffAccountId),
+    check('staff_sessions_purpose', sql`${t.purpose} in ('sign_in', 'enrol')`),
+    // An enrolment session can never carry the second factor (it is replaced when MFA is enabled).
+    check('staff_sessions_enrol_unverified', sql`${t.purpose} = 'sign_in' or ${t.mfaVerifiedAt} is null`),
+  ],
 );
 
 export const staffTokens = pgTable(
@@ -179,7 +186,7 @@ export const staffTokens = pgTable(
   (t) => [
     uniqueIndex('staff_tokens_token_hash_key').on(t.tokenHash),
     index('staff_tokens_staff_account_id_purpose_idx').on(t.staffAccountId, t.purpose),
-    check('staff_tokens_purpose', sql`${t.purpose} in ('password_reset')`),
+    check('staff_tokens_purpose', sql`${t.purpose} in ('password_reset', 'mfa_enrol')`),
   ],
 );
 

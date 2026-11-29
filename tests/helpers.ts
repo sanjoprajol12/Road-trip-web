@@ -31,8 +31,23 @@ export function buildTestApp(overrides: Partial<AppOptions> & { databaseUrl?: st
     sendMail: async (m) => {
       mails.push(m);
     },
-    authLimits: { login: 1000, register: 1000, recovery: 1000, secondFactor: 1000 },
+    authLimits: { login: 1000, register: 1000, recovery: 1000, secondFactor: 1000, tokenLink: 1000 },
     ...overrides,
   });
   return { app, database, env, mails };
+}
+
+/**
+ * Alters one bit of an `iv.tag.ciphertext` value (crypto.ts format) in the chosen part. Works on the decoded
+ * bytes, so the change is always real (editing base64url text can hit padding bits and change nothing).
+ */
+export function flipBit(sealed: string, part: 'iv' | 'tag' | 'data', byte = 0) {
+  const parts = sealed.split('.');
+  const i = { iv: 0, tag: 1, data: 2 }[part];
+  const bytes = Buffer.from(parts[i]!, 'base64url');
+  bytes[byte % bytes.length]! ^= 0x01;
+  parts[i] = bytes.toString('base64url');
+  const altered = parts.join('.');
+  if (altered === sealed) throw new Error('flipBit changed nothing');
+  return altered;
 }

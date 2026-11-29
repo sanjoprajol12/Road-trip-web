@@ -12,9 +12,20 @@ export interface AuthLimits {
   recovery: number;
   /** per minute per session (MFA codes, password confirmation) */
   secondFactor: number;
+  /**
+   * per 10 minutes per IP, for each one-time-link endpoint (staff set-up link, invitation acceptance). Their
+   * bodies carry no email, so a whole office shares one key; the 256-bit tokens make guessing pointless.
+   */
+  tokenLink: number;
 }
 
-export const DEFAULT_AUTH_LIMITS: AuthLimits = { login: 5, register: 5, recovery: 5, secondFactor: 5 };
+export const DEFAULT_AUTH_LIMITS: AuthLimits = {
+  login: 5,
+  register: 5,
+  recovery: 5,
+  secondFactor: 5,
+  tokenLink: 30,
+};
 
 // What route modules need besides the request. Built once in createApp.
 export interface AppContext {

@@ -1,24 +1,39 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createMailer } from '../src/common/mail.js';
-import { ensureEmailQueue, queueEmail, workEmails } from '../src/jobs/email.js';
+import { sql } from 'drizzle-orm';
+import { createDatabase } from '../src/database/client.js';
+import {
+  EMAIL_QUEUE,
+  emailJobKey,
+  ensureEmailQueue,
+  openEmail,
+  queueEmail,
+  sealEmail,
+  sealPlainEmailJobs,
+  workEmails,
+} from '../src/jobs/email.js';
+import { encrypt } from '../src/modules/auth/crypto.js';
 import { createQueue } from '../src/jobs/queue.js';
-import { testEnv } from './helpers.js';
+import { flipBit, testEnv } from './helpers.js';
 
 // The worker path end to end: the app role queues a job, the worker sends it over SMTP, Mailpit receives it.
 const env = testEnv();
 const mailpit = process.env.MAILPIT_API_URL ?? 'http://127.0.0.1:8035';
 const queue = createQueue(env.DATABASE_URL, { worker: true });
 const mailer = createMailer(env);
+const key = emailJobKey(env.MFA_ENCRYPTION_KEY);
+const { db, pool } = createDatabase(env.DATABASE_URL);
 
 beforeAll(async () => {
   await queue.start();
   await ensureEmailQueue(queue);
-  await workEmails(queue, mailer);
+  await workEmails(queue, mailer, key);
 });
 afterAll(async () => {
   await queue.stop({ graceful: true, timeout: 5_000 });
   mailer.close();
+  await pool.end();
 });
 
 async function findMessage(subject: string): Promise<{ To: { Address: string }[] } | undefined> {
@@ -34,13 +49,95 @@ async function findMessage(subject: string): Promise<{ To: { Address: string }[]
 describe('email queue (TD-13, TD-16)', () => {
   it('delivers a queued email through the worker', async () => {
     const subject = `Queue test ${randomUUID()}`;
-    const id = await queueEmail(queue, { to: 'rider@example.test', subject, text: 'Hello from the queue.' });
+    const id = await queueEmail(
+      queue,
+      { to: 'rider@example.test', subject, text: 'Hello from the queue.' },
+      key,
+    );
     expect(id).toBeTruthy();
     const message = await findMessage(subject);
     expect(message?.To[0]?.Address).toBe('rider@example.test');
   });
 
   it('refuses an invalid message before it reaches the queue', () => {
-    expect(() => queueEmail(queue, { to: 'not-an-email', subject: 's', text: 't' })).toThrow();
+    expect(() => queueEmail(queue, { to: 'not-an-email', subject: 's', text: 't' }, key)).toThrow();
+  });
+
+  const jobData = async (id: string) =>
+    (
+      await db.execute<{ data: unknown; state: string }>(
+        sql`select data, state from pgboss.job where id = ${id}`,
+      )
+    ).rows[0];
+
+  it('stores only ciphertext: no address, subject, text or link in the job table', async () => {
+    const link = `http://localhost:5274/enrol#token=${randomUUID()}`;
+    const m = {
+      to: 'secret-recipient@example.test',
+      subject: `Sealed ${randomUUID()}`,
+      text: `Set up: ${link}`,
+    };
+    // Delayed, so the running worker leaves it in the table for this check.
+    const id = await queue.send(EMAIL_QUEUE, sealEmail(m, key), { startAfter: 3600 });
+    const row = await jobData(id!);
+    expect(Object.keys(row!.data as object).sort()).toEqual(['sealed', 'v']);
+    const stored = JSON.stringify(row);
+    for (const part of [m.to, m.subject, link, 'Set up']) expect(stored).not.toContain(part);
+    expect(openEmail(row!.data, key)).toEqual(m);
+    await queue.deleteJob(EMAIL_QUEUE, id!);
+  });
+
+  it('refuses a wrong key or an altered job without revealing the message', () => {
+    const m = { to: 'a@example.test', subject: 'Hidden subject', text: 'hidden text with a link' };
+    const job = sealEmail(m, key);
+    const other = emailJobKey('ab'.repeat(32));
+    expect(other).not.toBe(key);
+    expect(key).not.toBe(env.MFA_ENCRYPTION_KEY); // derived, never the TOTP key itself
+    const attempts = [
+      () => openEmail(job, other),
+      () => openEmail({ ...job, sealed: flipBit(job.sealed, 'data') }, key),
+      () => openEmail({ ...job, sealed: flipBit(job.sealed, 'tag') }, key),
+      () => openEmail({ v: 1, sealed: encrypt('not json: hidden text', key) }, key),
+    ];
+    for (const attempt of attempts) {
+      let error: unknown;
+      try {
+        attempt();
+      } catch (e) {
+        error = e;
+      }
+      expect(String(error)).toContain('could not be decrypted');
+      expect(String(error)).not.toMatch(/hidden|a@example/);
+    }
+  });
+
+  it('still delivers an email queued in plain text before encryption (backward compatible)', async () => {
+    const subject = `Plain legacy ${randomUUID()}`;
+    await queue.send(EMAIL_QUEUE, { to: 'legacy@example.test', subject, text: 'Queued before session 13.' });
+    const message = await findMessage(subject);
+    expect(message?.To[0]?.Address).toBe('legacy@example.test');
+  });
+
+  it('seals waiting plain jobs and deletes finished plain ones at worker start-up', async () => {
+    const plain = { to: 'waiting@example.test', subject: `Waiting ${randomUUID()}`, text: 'link #token=abc' };
+    const waiting = await queue.send(EMAIL_QUEUE, plain, { startAfter: 3600 });
+    const finished = await queue.send(
+      EMAIL_QUEUE,
+      { ...plain, subject: `Done ${randomUUID()}` },
+      { startAfter: 3600 },
+    );
+    await db.execute(
+      sql`update pgboss.job set state = 'completed', completed_on = now() where id = ${finished}`,
+    );
+
+    const result = await sealPlainEmailJobs(db, key);
+    expect(result.sealed).toBeGreaterThanOrEqual(1);
+    expect(result.deleted).toBeGreaterThanOrEqual(1);
+    const row = await jobData(waiting!);
+    expect(JSON.stringify(row!.data)).not.toContain('waiting@example.test');
+    expect(openEmail(row!.data, key)).toEqual(plain);
+    expect(await jobData(finished!)).toBeUndefined();
+    expect(await sealPlainEmailJobs(db, key)).toMatchObject({ sealed: 0 }); // idempotent
+    await queue.deleteJob(EMAIL_QUEUE, waiting!);
   });
 });

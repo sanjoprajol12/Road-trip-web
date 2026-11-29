@@ -24,7 +24,8 @@ export function safeEqual(a: string, b: string): boolean {
 export const csrfFor = (sessionToken: string) =>
   createHmac('sha256', sessionToken).update('csrf').digest('base64url');
 
-// AES-256-GCM for secrets we must read back (TOTP). Format: iv.tag.ciphertext, base64url.
+// AES-256-GCM (Node's crypto) for secrets we must read back: TOTP secrets, queued emails. Format:
+// iv.tag.ciphertext, base64url; 12-byte random IV, 16-byte tag.
 export function encrypt(plain: string, keyHex: string): string {
   const iv = randomBytes(12);
   const cipher = createCipheriv('aes-256-gcm', Buffer.from(keyHex, 'hex'), iv);
@@ -34,8 +35,10 @@ export function encrypt(plain: string, keyHex: string): string {
 
 export function decrypt(sealed: string, keyHex: string): string {
   const [iv, tag, data] = sealed.split('.').map((p) => Buffer.from(p, 'base64url'));
-  const decipher = createDecipheriv('aes-256-gcm', Buffer.from(keyHex, 'hex'), iv!);
-  decipher.setAuthTag(tag!);
+  // A full 16-byte tag only: GCM would otherwise accept a truncated tag, which weakens authentication.
+  if (iv?.length !== 12 || tag?.length !== 16 || !data) throw new Error('malformed ciphertext');
+  const decipher = createDecipheriv('aes-256-gcm', Buffer.from(keyHex, 'hex'), iv, { authTagLength: 16 });
+  decipher.setAuthTag(tag);
   return Buffer.concat([decipher.update(data!), decipher.final()]).toString('utf8');
 }
 

@@ -51,15 +51,25 @@ Requests without a session (sign-in, sign-up, forgot, reset, invitation acceptan
 
 Links point only to `APP_URL` / `ADMIN_URL` from the environment, never to anything from the request. The token travels in the URL **fragment** (`#token=`), which browsers never send to a server or in a `Referer`. Proved by `auth-rider` "password recovery" and "email confirmation", `auth-staff` "staff password reset" and "invitations".
 
+**Emailed links at rest (session 13, 2026-11-29; implemented locally, uncommitted, awaiting review).** Every email is queued through pg-boss, whose `pgboss.job.data` used to hold the recipient, subject and text (with the live link) in plain JSON: up to 14 days while waiting, 7 days after sending, readable by anyone with the app role's database access. Now:
+
+- The job holds only `{ v: 1, sealed }`: the whole message as AES-256-GCM ciphertext (`encrypt`/`decrypt` in `crypto.ts`, Node's crypto; 12-byte random IV, 16-byte tag, the tag length enforced on decryption). Nothing readable stays in the table, also not after sending or failing.
+- **Key:** derived with HKDF-SHA256 (Node's `hkdfSync`) from `MFA_ENCRYPTION_KEY` under the label `mrn email job v1`: a different key from the TOTP secrets', no new setting. **Rotation:** rotating `MFA_ENCRYPTION_KEY` (which already means re-enrolling every staff authenticator) also rotates this key; let the email queue drain first (no `created` or `retry` email jobs), because a job sealed with the old key cannot be opened and fails after its retries, with no message content in the error.
+- **Retries and failures:** the worker decrypts at each attempt; a wrong key or an altered job fails with a fixed message that never contains the email. A failed job keeps only ciphertext. A JSON error never quotes the text.
+- **Older jobs:** jobs queued in plain text before this change are still delivered; at start-up the worker encrypts the waiting ones and deletes the finished ones (history only). Shown on `myridenepal_e2e`: one waiting plain job with a live link was encrypted, then delivered (Mailpit); no plain link remained.
+- Logs: no email content is logged by the API or the worker; pino-http does not log bodies.
+
+Proved by `tests/jobs.test.ts` (ciphertext only in the table, wrong key, altered tag and ciphertext, not-JSON, older jobs delivered, sealing and deletion at start-up, delivery through the worker) and `tests/auth-units.test.ts` (every flipped bit refused, truncated tag refused).
+
 ## 5. Staff MFA
 
 - TOTP (RFC 6238: SHA-1, 6 digits, 30 s), which every authenticator app supports. One step of clock drift either way. A code is never accepted twice: the last accepted step is stored, and verification locks the account row.
 - The secret is AES-256-GCM encrypted with `MFA_ENCRYPTION_KEY`. Changing that key voids every enrolled authenticator.
-- Enrolment at the first sign-in; 10 one-time recovery codes are shown once and stored hashed.
-- Lost device: an administrator (`users.manage_staff`, recent password) or the server console (`npm run staff -- reset-mfa --email …`) clears it, which also ends that person's sessions.
-- Audited: enrolment, recovery-code use, reset. Each code attempt is in `login_events`.
-- Proved by `tests/auth-units.test.ts` (RFC test vectors, drift, replay) and `tests/auth-staff.test.ts` "staff MFA".
-- **Known limitation (trust on first use):** a never-enrolled account can be enrolled by anyone who knows its password, because the password sign-in opens the enrolment step. The account is not usable before enrolment (every permission route refuses an MFA-pending session), but whoever enrols first holds both factors. Remediation (an enrolment credential bound to the invitation, console or reset, and no session for password-only sign-in of a never-enrolled account): `STAFF_MFA_ENROLMENT_REMEDIATION.md`, planned, **not implemented**.
+- **Enrolment only from a set-up link or an accepted invitation (S1.1, implemented and tested locally 2026-11-29, uncommitted, awaiting the owner's review).** A password sign-in by a never-enrolled account answers 403 `mfa_enrolment_required` and creates no session. Set-up links: 32 random bytes, stored as SHA-256, 15 minutes, single use, a new one voids older ones and ends open enrolment sessions; issued by the console (`create`, `enrolment-link`, `reset-mfa`) or emailed by an administrator's MFA reset. Opening one (`POST /admin/auth/enrolment/start`) or accepting an invitation gives an **enrolment session** (15 minutes, never extended, `purpose = 'enrol'`), accepted only by `/mfa/setup`, `/mfa/enable`, the session state and logout; the database refuses an enrolment session marked MFA-verified. Enabling MFA replaces it with a full session (new id and CSRF token, 8 h). Every issue, start, set-up, enable and reset locks the account row first. 10 one-time recovery codes are shown once and stored hashed.
+- Lost device: an administrator (`users.manage_staff`, recent password) or the server console (`npm run staff -- reset-mfa --email …`) clears it, ends that person's sessions and voids their set-up links, and issues a new set-up link (emailed by the administrator route, printed by the console; none for an inactive account).
+- Audited: invitation accepted, set-up link issued (with its channel), enrolment started, enrolment, recovery-code use, reset; never a token, secret or code. Each code attempt and each refused password-only sign-in (`enrolment_required`) is in `login_events`.
+- Proved by `tests/auth-units.test.ts` (RFC test vectors, drift, replay) and `tests/auth-staff.test.ts` "staff MFA" and "staff MFA first enrolment (S1.1)" (criteria A1–A18, A8b–A8f in `docs/architecture/acceptance/S1-identity-and-access.md`).
+- **Trust-on-first-use limitation: remediated in S1.1, implemented and tested locally 2026-11-29, uncommitted, awaiting the owner's review** (`STAFF_MFA_ENROLMENT_REMEDIATION.md`). It stays listed as open in the handoff until the owner has reviewed and committed the change. **Remaining:** an emailed set-up link sits in plain text in the pg-boss job table while the email is queued and for pg-boss's retention after sending (as every emailed link does today); see the handoff's known issues.
 
 ## 6. Accounts and authorization
 
@@ -77,11 +87,12 @@ Links point only to `APP_URL` / `ADMIN_URL` from the environment, never to anyth
 |---|---|---|
 | rider and staff sign-in | 5 per minute | email + IP |
 | rider sign-up | 5 per hour | IP |
-| forgot password, reset, invitation acceptance | 5 per 10 minutes | email + IP (IP alone for reset and acceptance, whose body has no email) |
+| forgot password, reset | 5 per 10 minutes | email + IP (IP alone for reset, whose body has no email) |
+| staff set-up link (`enrolment/start`), invitation acceptance | **30 per 10 minutes, each endpoint its own counter** (owner, 2026-11-29: several people behind one office IP must be able to enrol; the 256-bit single-use tokens make guessing pointless) | IP |
 | MFA codes, password confirmation, password change, confirmation resend | 5 per minute | session |
 | everything under `/api` | `RATE_LIMIT_PER_MINUTE` (120) | IP |
 
-Proved by `auth-rider` "abuse limits".
+Proved by `auth-rider` "abuse limits" and `auth-staff` "one-time-link rate limit".
 
 ## 8. Audit and sign-in history
 

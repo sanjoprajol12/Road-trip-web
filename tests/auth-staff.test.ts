@@ -1,10 +1,29 @@
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
+import { pino } from 'pino';
 import request from 'supertest';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { auditLogs } from '../src/common/audit/audit.table.js';
-import { createStaffAccount } from '../src/modules/admin/console.js';
-import { roles, staffAccounts, staffSessions, users } from '../src/modules/auth/auth.tables.js';
-import { currentStep, decrypt, totpAt } from '../src/modules/auth/crypto.js';
+import { createStaffAccount, issueStaffEnrolmentLink, resetStaffMfa } from '../src/modules/admin/console.js';
+import {
+  loginEvents,
+  roles,
+  staffAccounts,
+  staffInvitations,
+  staffRecoveryCodes,
+  staffSessions,
+  staffTokens,
+  users,
+} from '../src/modules/auth/auth.tables.js';
+import {
+  currentStep,
+  decrypt,
+  normaliseRecoveryCode,
+  randomToken,
+  sha256,
+  totpAt,
+} from '../src/modules/auth/crypto.js';
+import { clearStaffMfa, issueEnrolmentToken, lockStaff } from '../src/modules/auth/enrolment.js';
+import { issueToken } from '../src/modules/auth/support.js';
 import {
   PASSWORD,
   browser,
@@ -14,6 +33,7 @@ import {
   totpFor,
   uniqueEmail,
 } from './auth-helpers.js';
+import { DEFAULT_AUTH_LIMITS } from '../src/context.js';
 import { buildTestApp } from './helpers.js';
 
 const { app, database, mails, env } = buildTestApp();
@@ -36,21 +56,29 @@ async function newStaff(roleSlugs: string[], email = uniqueEmail('staff')) {
   );
 }
 
-/** Signs in through both steps (enrolling at the first sign-in) and returns the browser. */
+const enrolmentLink = (email: string) => issueStaffEnrolmentLink(db, email, env.IP_HMAC_SECRET);
+
+/** Opens an enrolment link, sets up the authenticator and enables MFA in browser `b`. */
+async function enrolWith(b: ReturnType<typeof browser>, staffId: string, token: string) {
+  b.keep(await b.agent.post('/api/v1/admin/auth/enrolment/start').send({ token }).expect(200));
+  const setup = await b.post('/api/v1/admin/auth/mfa/setup').expect(200);
+  secrets.set(staffId, setup.body.data.secret);
+  const code = await totpFor(db, staffId, setup.body.data.secret);
+  return b.keep(await b.post('/api/v1/admin/auth/mfa/enable', { code }).expect(200));
+}
+
+/** Signs in through both steps (enrolling first, from a console link, if needed) and returns the browser. */
 async function staffSignIn(account: { id: string; email: string }) {
   const b = browser(app);
-  const login = b.keep(
-    await b.agent
-      .post('/api/v1/admin/auth/login')
-      .send({ email: account.email, password: PASSWORD })
-      .expect(200),
-  );
-  if (login.body.data.mfa === 'enroll') {
-    const setup = await b.post('/api/v1/admin/auth/mfa/setup').expect(200);
-    secrets.set(account.id, setup.body.data.secret);
-    const code = await totpFor(db, account.id, setup.body.data.secret);
-    b.keep(await b.post('/api/v1/admin/auth/mfa/enable', { code }).expect(200));
+  if (!secrets.has(account.id)) {
+    await enrolWith(b, account.id, await enrolmentLink(account.email));
   } else {
+    b.keep(
+      await b.agent
+        .post('/api/v1/admin/auth/login')
+        .send({ email: account.email, password: PASSWORD })
+        .expect(200),
+    );
     const code = await totpFor(db, account.id, secrets.get(account.id)!);
     b.keep(await b.post('/api/v1/admin/auth/mfa/verify', { code }).expect(200));
   }
@@ -76,11 +104,14 @@ async function rider() {
 const roleId = async (slug: string) => (await db.select().from(roles).where(eq(roles.slug, slug)))[0]!.id;
 
 describe('staff MFA (required, Q-27)', () => {
-  it('enrols at the first sign-in; until then no staff route works', async () => {
+  it('enrols only from a set-up link; until then no staff route works', async () => {
     const a = await newStaff(['admin']);
     const b = browser(app);
     const login = b.keep(
-      await b.agent.post('/api/v1/admin/auth/login').send({ email: a.email, password: PASSWORD }).expect(200),
+      await b.agent
+        .post('/api/v1/admin/auth/enrolment/start')
+        .send({ token: await enrolmentLink(a.email) })
+        .expect(200),
     );
     expect(login.body.data).toMatchObject({ mfa: 'enroll', staff: { permissions: [] } });
     const blocked = await b.get('/api/v1/admin/staff').expect(401);
@@ -106,11 +137,14 @@ describe('staff MFA (required, Q-27)', () => {
     const session = await b.get('/api/v1/admin/auth/session').expect(200);
     for (const body of [list.body, session.body, login.body])
       expect(JSON.stringify(body)).not.toMatch(/passwordHash|mfaSecretEnc|mfaLastStep|argon2/);
-    await b.post('/api/v1/admin/auth/mfa/setup').expect(409);
+    const again = await b.post('/api/v1/admin/auth/mfa/setup').expect(403);
+    expect(again.body.error.code).toBe('enrolment_session_required');
   });
 
   it('keeps an MFA-pending session short and gives a full session 15 min idle / 8 h absolute', async () => {
     const a = await newStaff(['moderator']);
+    await staffSignIn(a);
+    await db.delete(staffSessions).where(eq(staffSessions.staffAccountId, a.id));
     await request(app)
       .post('/api/v1/admin/auth/login')
       .send({ email: a.email, password: PASSWORD })
@@ -153,14 +187,7 @@ describe('staff MFA (required, Q-27)', () => {
 
   it('accepts each recovery code once', async () => {
     const a = await newStaff(['moderator']);
-    const first = browser(app);
-    first.keep(
-      await first.agent.post('/api/v1/admin/auth/login').send({ email: a.email, password: PASSWORD }),
-    );
-    const setup = await first.post('/api/v1/admin/auth/mfa/setup');
-    const enabled = await first
-      .post('/api/v1/admin/auth/mfa/enable', { code: totpAt(setup.body.data.secret, currentStep()) })
-      .expect(200);
+    const enabled = await enrolWith(browser(app), a.id, await enrolmentLink(a.email));
     const recoveryCode: string = enabled.body.data.recoveryCodes[0];
 
     const lost = browser(app);
@@ -190,14 +217,17 @@ describe('staff MFA (required, Q-27)', () => {
     const login = await request(app)
       .post('/api/v1/admin/auth/login')
       .send({ email: target.email, password: PASSWORD })
-      .expect(200);
-    expect(login.body.data.mfa).toBe('enroll');
+      .expect(403);
+    expect(login.body.error.code).toBe('mfa_enrolment_required');
+    secrets.delete(target.id);
+    await staffSignIn(target);
   });
 });
 
 describe('staff sessions', () => {
   it('uses its own cookie, scoped to /api/v1/admin, HttpOnly and SameSite=Strict', async () => {
     const a = await newStaff(['moderator']);
+    await staffSignIn(a);
     const res = await request(app)
       .post('/api/v1/admin/auth/login')
       .send({ email: a.email, password: PASSWORD })
@@ -553,5 +583,756 @@ describe('audit log viewer', () => {
     expect(res.body.data.length).toBeGreaterThan(0);
     expect(res.body.data.every((e: { action: string }) => e.action === 'staff.mfa_enrolled')).toBe(true);
     expect(JSON.stringify(res.body)).not.toMatch(/ip_?hmac/i);
+  });
+});
+
+// ---- S1.1 staff MFA first enrolment (acceptance A1–A18, A8b–A8f) ----
+
+describe('staff MFA first enrolment (S1.1)', () => {
+  const ENROL_PATH = 'http://localhost:5274/enrol';
+  const start = (token: string) => request(app).post('/api/v1/admin/auth/enrolment/start').send({ token });
+  const sessionsOf = (id: string) =>
+    db.select().from(staffSessions).where(eq(staffSessions.staffAccountId, id));
+  const openLinks = (id: string) =>
+    db
+      .select()
+      .from(staffTokens)
+      .where(
+        and(
+          eq(staffTokens.staffAccountId, id),
+          eq(staffTokens.purpose, 'mfa_enrol'),
+          isNull(staffTokens.usedAt),
+        ),
+      );
+  const loginOutcomes = async (id: string) =>
+    (await db.select().from(loginEvents).where(eq(loginEvents.accountId, id))).map((e) => e.outcome);
+  const auditOf = async (id: string) => db.select().from(auditLogs).where(eq(auditLogs.subjectId, id));
+  /** A browser holding an open enrolment session (after set-up), with the secret. */
+  async function midEnrolment(account: { id: string; email: string }) {
+    const b = browser(app);
+    b.keep(
+      await b.agent
+        .post('/api/v1/admin/auth/enrolment/start')
+        .send({ token: await enrolmentLink(account.email) })
+        .expect(200),
+    );
+    const setup = await b.post('/api/v1/admin/auth/mfa/setup').expect(200);
+    return { b, secret: setup.body.data.secret as string };
+  }
+
+  it('A1: refuses password-only sign-in before enrolment, with no session', async () => {
+    const a = await newStaff(['admin']);
+    const res = await request(app)
+      .post('/api/v1/admin/auth/login')
+      .send({ email: a.email, password: PASSWORD })
+      .expect(403);
+    expect(res.body.error.code).toBe('mfa_enrolment_required');
+    expect(cookieOf(res, 'mrn_staff_session')).toBeUndefined();
+    expect(await sessionsOf(a.id)).toHaveLength(0);
+    expect(await loginOutcomes(a.id)).toEqual(['enrolment_required']);
+    // A wrong password still gets the generic answer (nothing learned about enrolment state).
+    const wrong = await request(app)
+      .post('/api/v1/admin/auth/login')
+      .send({ email: a.email, password: 'not the password at all' })
+      .expect(401);
+    expect(wrong.body.error.code).toBe('invalid_credentials');
+  });
+
+  it('A2/A3: accepts enrolment only in an enrolment session, which reaches nothing else', async () => {
+    const guest = browser(app);
+    await guest.post('/api/v1/admin/auth/mfa/setup').expect(401);
+    await guest.post('/api/v1/admin/auth/mfa/enable', { code: '123456' }).expect(401);
+
+    const enrolled = await newStaff(['moderator']);
+    await staffSignIn(enrolled);
+    const signIn = browser(app);
+    signIn.keep(
+      await signIn.agent
+        .post('/api/v1/admin/auth/login')
+        .send({ email: enrolled.email, password: PASSWORD })
+        .expect(200),
+    );
+    for (const path of ['/api/v1/admin/auth/mfa/setup', '/api/v1/admin/auth/mfa/enable']) {
+      const r = await signIn.post(path, { code: '123456' }).expect(403);
+      expect(r.body.error.code).toBe('enrolment_session_required');
+    }
+
+    const a = await newStaff(['admin']);
+    const { b } = await midEnrolment(a);
+    for (const path of ['/api/v1/admin/staff', '/api/v1/admin/audit-logs', '/api/v1/admin/roles']) {
+      const r = await b.get(path).expect(401);
+      expect(r.body.error.code).toBe('mfa_required');
+    }
+    await b
+      .post('/api/v1/admin/staff/invitations', { email: uniqueEmail('x'), name: 'X Person', roleIds: [] })
+      .expect(401);
+    await b.post('/api/v1/admin/auth/confirm-password', { password: PASSWORD }).expect(401);
+    await b
+      .put('/api/v1/admin/auth/password', { currentPassword: PASSWORD, newPassword: `${PASSWORD} 2` })
+      .expect(401);
+    await b.post('/api/v1/admin/auth/mfa/verify', { code: '123456' }).expect(409);
+    const state = await b.get('/api/v1/admin/auth/session').expect(200);
+    expect(state.body.data).toMatchObject({ mfa: 'enroll', staff: { id: a.id, permissions: [] } });
+    await b.post('/api/v1/admin/auth/logout').expect(204);
+    expect(await sessionsOf(a.id)).toHaveLength(0);
+  });
+
+  it('A4: invitation leads straight into enrolment, and enabling replaces the session', async () => {
+    const { b: inviter } = await admin();
+    const email = uniqueEmail('invitee');
+    await inviter
+      .post('/api/v1/admin/staff/invitations', {
+        email,
+        name: 'New Moderator',
+        roleIds: [await roleId('moderator')],
+      })
+      .expect(201);
+    const token = tokenFrom(mails, email, 'http://localhost:5274/accept-invitation');
+    const b = browser(app);
+    const accepted = b.keep(
+      await b.agent
+        .post('/api/v1/admin/auth/invitations/accept')
+        .send({ token, name: 'New Moderator', password: PASSWORD })
+        .expect(201),
+    );
+    expect(accepted.body.data).toMatchObject({ mfa: 'enroll', staff: { email, permissions: [] } });
+    const oldCookie = cookieOf(accepted, 'mrn_staff_session')!.split(';')[0]!;
+    const enrolCsrf = b.csrf;
+    const [created] = await db.select().from(staffAccounts).where(eq(staffAccounts.email, email));
+    const [enrolSession] = await sessionsOf(created!.id);
+    expect(enrolSession!.purpose).toBe('enrol');
+
+    await request(app)
+      .post('/api/v1/admin/auth/invitations/accept')
+      .send({ token, name: 'Again', password: PASSWORD })
+      .expect(400);
+
+    const setup = await b.post('/api/v1/admin/auth/mfa/setup').expect(200);
+    const enabledAt = Date.now();
+    b.keep(
+      await b
+        .post('/api/v1/admin/auth/mfa/enable', {
+          code: await totpFor(db, created!.id, setup.body.data.secret),
+        })
+        .expect(200),
+    );
+    expect(b.csrf).not.toBe(enrolCsrf);
+    const after = await sessionsOf(created!.id);
+    expect(after).toHaveLength(1);
+    expect(after[0]!.id).not.toBe(enrolSession!.id);
+    expect(after[0]!.purpose).toBe('sign_in');
+    expect(after[0]!.mfaVerifiedAt).not.toBeNull();
+    expect(Math.abs(after[0]!.absoluteExpiresAt.getTime() - (enabledAt + 8 * 3_600_000))).toBeLessThan(5000);
+    expect(after[0]!.idleExpiresAt.getTime() - enabledAt).toBeLessThanOrEqual(15 * 60_000 + 5000);
+
+    await request(app).get('/api/v1/admin/staff').set('Cookie', oldCookie).expect(401);
+    const stale = await request(app).get('/api/v1/admin/auth/session').set('Cookie', oldCookie).expect(200);
+    expect(stale.body.data.staff).toBeNull();
+    await b.get('/api/v1/admin/staff').expect(200);
+  });
+
+  it('A5: stores enrolment credentials as SHA-256 of 32 random bytes only', async () => {
+    const a = await newStaff(['moderator']);
+    const token = await enrolmentLink(a.email);
+    expect(Buffer.from(token, 'base64url')).toHaveLength(32);
+    const rows = await db.select().from(staffTokens).where(eq(staffTokens.staffAccountId, a.id));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.tokenHash).toBe(sha256(token));
+    expect(JSON.stringify(rows)).not.toContain(token);
+  });
+
+  it('A6: binds enrolment credentials to the account and purpose', async () => {
+    const a = await newStaff(['moderator']);
+    const other = await newStaff(['moderator']);
+    const res = await start(await enrolmentLink(a.email)).expect(200);
+    expect(res.body.data.staff.id).toBe(a.id);
+    expect(await sessionsOf(other.id)).toHaveLength(0);
+
+    // A password-reset token is refused at enrolment, and an enrolment token at password reset.
+    const reset = await issueToken(db, 'staff', other.id, 'password_reset');
+    expect((await start(reset).expect(400)).body.error.code).toBe('invalid_token');
+    const enrol = await enrolmentLink(other.email);
+    await request(app)
+      .post('/api/v1/admin/auth/password/reset')
+      .send({ token: enrol, password: `${PASSWORD} new` })
+      .expect(400);
+
+    // Never for an enrolled or inactive account.
+    const enrolled = await newStaff(['moderator']);
+    await staffSignIn(enrolled);
+    await expect(enrolmentLink(enrolled.email)).rejects.toThrow(/already enrolled/);
+    await start(await issueToken(db, 'staff', enrolled.id, 'mfa_enrol')).expect(400);
+    const suspended = await newStaff(['moderator']);
+    const link = await enrolmentLink(suspended.email);
+    await db.update(staffAccounts).set({ status: 'suspended' }).where(eq(staffAccounts.id, suspended.id));
+    await start(link).expect(400);
+    expect(await sessionsOf(suspended.id)).toHaveLength(0);
+  });
+
+  it('A7: expires enrolment credentials after 15 minutes', async () => {
+    const a = await newStaff(['moderator']);
+    const issued = Date.now();
+    const token = await enrolmentLink(a.email);
+    const [row] = await db
+      .select()
+      .from(staffTokens)
+      .where(eq(staffTokens.tokenHash, sha256(token)));
+    expect(Math.abs(row!.expiresAt.getTime() - (issued + 15 * 60_000))).toBeLessThan(5000);
+    await db
+      .update(staffTokens)
+      .set({ expiresAt: sql`now() - interval '1 second'` })
+      .where(eq(staffTokens.id, row!.id));
+    expect((await start(token).expect(400)).body.error.code).toBe('invalid_token');
+  });
+
+  it('A8: uses an enrolment credential once', async () => {
+    const a = await newStaff(['moderator']);
+    const token = await enrolmentLink(a.email);
+    await start(token).expect(200);
+    await start(token).expect(400);
+  });
+
+  it('A8b concurrency: simultaneous enrolment starts give exactly one session', async () => {
+    const a = await newStaff(['moderator']);
+    const token = await enrolmentLink(a.email);
+    const results = await Promise.all(Array.from({ length: 5 }, () => start(token)));
+    expect(results.map((r) => r.status).sort()).toEqual([200, 400, 400, 400, 400]);
+    const sessions = await sessionsOf(a.id);
+    expect(sessions).toHaveLength(1);
+    expect(sessions[0]!.purpose).toBe('enrol');
+    const [row] = await db
+      .select()
+      .from(staffTokens)
+      .where(eq(staffTokens.tokenHash, sha256(token)));
+    expect(row!.usedAt).not.toBeNull();
+  });
+
+  it('A8c concurrency: an MFA reset during enrolment ends it; only the new link works', async () => {
+    const { b: adminB } = await admin();
+    const a = await newStaff(['moderator']);
+    const oldLink = await enrolmentLink(a.email);
+    const b = browser(app);
+    b.keep(await b.agent.post('/api/v1/admin/auth/enrolment/start').send({ token: oldLink }).expect(200));
+    const setup = await b.post('/api/v1/admin/auth/mfa/setup').expect(200);
+
+    await adminB.post(`/api/v1/admin/staff/${a.id}/mfa/reset`).expect(200);
+    expect(await sessionsOf(a.id)).toHaveLength(0);
+    await b.post('/api/v1/admin/auth/mfa/setup').expect(401);
+    await b
+      .post('/api/v1/admin/auth/mfa/enable', { code: await totpFor(db, a.id, setup.body.data.secret) })
+      .expect(401);
+    await start(oldLink).expect(400);
+    const [acct] = await db.select().from(staffAccounts).where(eq(staffAccounts.id, a.id));
+    expect(acct!.mfaSecretEnc).toBeNull();
+
+    const fresh = tokenFrom(mails, a.email, ENROL_PATH);
+    expect((await openLinks(a.id)).map((t) => t.tokenHash)).toEqual([sha256(fresh)]);
+    await enrolWith(browser(app), a.id, fresh);
+  });
+
+  it('A8d concurrency: an enrolment start racing an MFA reset never leaves the old link usable', async () => {
+    const { b: adminB } = await admin();
+    const a = await newStaff(['moderator']);
+    for (let i = 0; i < 5; i++) {
+      const before = mails.length;
+      const oldLink = await enrolmentLink(a.email);
+      const [started, reset] = await Promise.all([
+        start(oldLink),
+        adminB.post(`/api/v1/admin/staff/${a.id}/mfa/reset`),
+      ]);
+      expect(reset.status).toBe(200);
+      expect([200, 400]).toContain(started.status);
+      expect(await sessionsOf(a.id)).toHaveLength(0);
+      await start(oldLink).expect(400);
+      const fresh = mails.slice(before).filter((m) => m.to === a.email);
+      expect(fresh).toHaveLength(1);
+      const freshToken = tokenFrom(fresh, a.email, ENROL_PATH);
+      expect((await openLinks(a.id)).map((t) => t.tokenHash)).toEqual([sha256(freshToken)]);
+    }
+  });
+
+  it('A8e concurrency: MFA enable racing a reset never leaves an authenticator or verified session', async () => {
+    const { b: adminB } = await admin();
+    const a = await newStaff(['moderator']);
+    const outcomes = new Set<number>();
+    for (let i = 0; i < 5; i++) {
+      const before = mails.length;
+      const { b, secret } = await midEnrolment(a);
+      const code = await totpFor(db, a.id, secret);
+      const [enabled, reset] = await Promise.all([
+        b.post('/api/v1/admin/auth/mfa/enable', { code }),
+        adminB.post(`/api/v1/admin/staff/${a.id}/mfa/reset`),
+      ]);
+      outcomes.add(enabled.status);
+      expect(reset.status).toBe(200);
+      expect([200, 401]).toContain(enabled.status);
+      const [acct] = await db.select().from(staffAccounts).where(eq(staffAccounts.id, a.id));
+      expect(acct!.mfaEnrolledAt).toBeNull();
+      expect(acct!.mfaSecretEnc).toBeNull();
+      expect(
+        await db.select().from(staffRecoveryCodes).where(eq(staffRecoveryCodes.staffAccountId, a.id)),
+      ).toHaveLength(0);
+      expect((await sessionsOf(a.id)).filter((s) => s.mfaVerifiedAt)).toHaveLength(0);
+      expect(await sessionsOf(a.id)).toHaveLength(0);
+      // The enrolled secret's codes are useless: the password alone gets no session to try them in.
+      await request(app)
+        .post('/api/v1/admin/auth/login')
+        .send({ email: a.email, password: PASSWORD })
+        .expect(403);
+      const freshToken = tokenFrom(mails.slice(before), a.email, ENROL_PATH);
+      expect((await openLinks(a.id)).map((t) => t.tokenHash)).toEqual([sha256(freshToken)]);
+    }
+    expect(outcomes.size).toBeGreaterThan(0);
+  });
+
+  /**
+   * Deterministic "reset wins" ordering: this transaction locks the account like a reset, waits until the
+   * request is blocked on that lock (seen in pg_stat_activity), then resets and commits.
+   */
+  async function resetWhileBlocking<T>(staffId: string, send: () => Promise<T>) {
+    let pending!: Promise<T>;
+    let freshToken = '';
+    await db.transaction(async (tx) => {
+      await lockStaff(tx, staffId);
+      pending = send();
+      let blocked = false;
+      for (let i = 0; i < 100 && !blocked; i++) {
+        const r = await db.execute<{ n: number }>(
+          sql`select count(*)::int as n from pg_stat_activity where wait_event_type = 'Lock' and query ilike '%staff_accounts%for update%'`,
+        );
+        blocked = r.rows[0]!.n > 0;
+        if (!blocked) await new Promise((r) => setTimeout(r, 20));
+      }
+      expect(blocked).toBe(true);
+      await clearStaffMfa(tx, staffId);
+      freshToken = await issueEnrolmentToken(tx, staffId);
+    });
+    return { result: await pending, freshToken };
+  }
+
+  it('A8d concurrency (reset wins): an enrolment start blocked behind a reset fails', async () => {
+    const a = await newStaff(['moderator']);
+    const oldLink = await enrolmentLink(a.email);
+    const { result, freshToken } = await resetWhileBlocking(a.id, () => start(oldLink).then((r) => r));
+    expect(result.status).toBe(400);
+    expect(await sessionsOf(a.id)).toHaveLength(0);
+    expect((await openLinks(a.id)).map((t) => t.tokenHash)).toEqual([sha256(freshToken)]);
+    await enrolWith(browser(app), a.id, freshToken);
+  });
+
+  it('A8e concurrency (reset wins): MFA enable blocked behind a reset fails and enrols nothing', async () => {
+    const a = await newStaff(['moderator']);
+    const { b, secret } = await midEnrolment(a);
+    const code = await totpFor(db, a.id, secret);
+    const { result } = await resetWhileBlocking(a.id, () =>
+      b.post('/api/v1/admin/auth/mfa/enable', { code }).then((r) => r),
+    );
+    expect(result.status).toBe(401);
+    const [acct] = await db.select().from(staffAccounts).where(eq(staffAccounts.id, a.id));
+    expect(acct!.mfaEnrolledAt).toBeNull();
+    expect(acct!.mfaSecretEnc).toBeNull();
+    expect(await sessionsOf(a.id)).toHaveLength(0);
+    expect(
+      await db.select().from(staffRecoveryCodes).where(eq(staffRecoveryCodes.staffAccountId, a.id)),
+    ).toHaveLength(0);
+  });
+
+  it('A9: a new enrolment link voids the old one and ends its enrolment session', async () => {
+    const a = await newStaff(['moderator']);
+    const first = await enrolmentLink(a.email);
+    const unused = await enrolmentLink(a.email);
+    await start(first).expect(400);
+    const { b } = await (async () => {
+      const br = browser(app);
+      br.keep(await br.agent.post('/api/v1/admin/auth/enrolment/start').send({ token: unused }).expect(200));
+      return { b: br };
+    })();
+    const third = await enrolmentLink(a.email);
+    expect(await sessionsOf(a.id)).toHaveLength(0);
+    await b.post('/api/v1/admin/auth/mfa/setup').expect(401);
+    expect((await openLinks(a.id)).map((t) => t.tokenHash)).toEqual([sha256(third)]);
+  });
+
+  it('A10: keeps enrolment sessions short and unverifiable', async () => {
+    const a = await newStaff(['moderator']);
+    const { b } = await midEnrolment(a);
+    const [s] = await sessionsOf(a.id);
+    expect(s!.absoluteExpiresAt.getTime() - s!.createdAt.getTime()).toBeLessThanOrEqual(15 * 60_000 + 1000);
+    expect(s!.mfaVerifiedAt).toBeNull();
+    // Does not slide: an idle expiry close to now stays where it is after a request.
+    await db
+      .update(staffSessions)
+      .set({ idleExpiresAt: sql`now() + interval '2 minutes'` })
+      .where(eq(staffSessions.id, s!.id));
+    const [before] = await sessionsOf(a.id);
+    await b.get('/api/v1/admin/auth/session').expect(200);
+    const [after] = await sessionsOf(a.id);
+    expect(after!.idleExpiresAt.getTime()).toBe(before!.idleExpiresAt.getTime());
+    // The database refuses an enrolment session that carries the second factor.
+    await expect(
+      db
+        .update(staffSessions)
+        .set({ mfaVerifiedAt: sql`now()` })
+        .where(eq(staffSessions.id, s!.id)),
+    ).rejects.toThrow();
+    await expect(
+      db.execute(sql`update staff_sessions set purpose = 'other' where id = ${s!.id}`),
+    ).rejects.toThrow();
+  });
+
+  it('A11: administrator MFA reset emails a set-up link; the old authenticator stops working', async () => {
+    const { b: adminB } = await admin();
+    const a = await newStaff(['moderator']);
+    const t = await staffSignIn(a);
+    const oldSecret = secrets.get(a.id)!;
+    const before = mails.length;
+    await adminB.post(`/api/v1/admin/staff/${a.id}/mfa/reset`).expect(200);
+    await t.get('/api/v1/admin/staff').expect(401);
+    expect(await sessionsOf(a.id)).toHaveLength(0);
+    const mail = mails.slice(before).find((m) => m.to === a.email)!;
+    expect(mail.subject).toMatch(/two-step verification/i);
+    const link = tokenFrom(mails, a.email, ENROL_PATH);
+    await enrolWith(browser(app), a.id, link);
+    const b = browser(app);
+    b.keep(
+      await b.agent.post('/api/v1/admin/auth/login').send({ email: a.email, password: PASSWORD }).expect(200),
+    );
+    await db.update(staffAccounts).set({ mfaLastStep: null }).where(eq(staffAccounts.id, a.id));
+    await b.post('/api/v1/admin/auth/mfa/verify', { code: totpAt(oldSecret, currentStep()) }).expect(401);
+
+    // A suspended person gets the reset but no link.
+    const s = await newStaff(['moderator']);
+    await db.update(staffAccounts).set({ status: 'suspended' }).where(eq(staffAccounts.id, s.id));
+    const n = mails.length;
+    await adminB.post(`/api/v1/admin/staff/${s.id}/mfa/reset`).expect(200);
+    expect(mails.slice(n).filter((m) => m.to === s.email)).toHaveLength(0);
+    expect(await openLinks(s.id)).toHaveLength(0);
+  });
+
+  it('A12: the console link enrols the first administrator end to end', async () => {
+    const first = await newStaff(['admin']);
+    const b = browser(app);
+    await enrolWith(b, first.id, await enrolmentLink(first.email));
+    await b.post('/api/v1/admin/auth/logout').expect(204);
+    const again = browser(app);
+    again.keep(
+      await again.agent
+        .post('/api/v1/admin/auth/login')
+        .send({ email: first.email, password: PASSWORD })
+        .expect(200),
+    );
+    again.keep(
+      await again
+        .post('/api/v1/admin/auth/mfa/verify', { code: await totpFor(db, first.id, secrets.get(first.id)!) })
+        .expect(200),
+    );
+    await again.get('/api/v1/admin/staff').expect(200);
+    // Console reset: clears the authenticator, ends sessions, returns a working link.
+    const link = await resetStaffMfa(db, first.email, env.IP_HMAC_SECRET);
+    await again.get('/api/v1/admin/staff').expect(401);
+    await enrolWith(browser(app), first.id, link!);
+  });
+
+  it('A13/A14: audits each step and keeps every secret out of audit rows and logs', async () => {
+    const logs: string[] = [];
+    const logged = buildTestApp({
+      logger: pino({ level: 'trace' }, { write: (l: string) => void logs.push(l) }),
+    });
+    const { b: inviter } = await admin();
+    const email = uniqueEmail('audited');
+    await inviter
+      .post('/api/v1/admin/staff/invitations', { email, name: 'Audited Person', roleIds: [] })
+      .expect(201);
+    const invitation = tokenFrom(mails, email, 'http://localhost:5274/accept-invitation');
+    const b = browser(logged.app);
+    b.keep(
+      await b.agent
+        .post('/api/v1/admin/auth/invitations/accept')
+        .send({ token: invitation, name: 'Audited Person', password: PASSWORD })
+        .expect(201),
+    );
+    const setup = await b.post('/api/v1/admin/auth/mfa/setup').expect(200);
+    const [acct] = await db.select().from(staffAccounts).where(eq(staffAccounts.email, email));
+    await b.post('/api/v1/admin/auth/mfa/enable', { code: '000000' }).expect(401);
+    const code = await totpFor(db, acct!.id, setup.body.data.secret);
+    const enabled = b.keep(await b.post('/api/v1/admin/auth/mfa/enable', { code }).expect(200));
+    await request(logged.app)
+      .post('/api/v1/admin/auth/login')
+      .send({ email, password: PASSWORD })
+      .expect(200);
+    await inviter.post(`/api/v1/admin/staff/${acct!.id}/mfa/reset`).expect(200);
+    const link = tokenFrom(mails, email, ENROL_PATH);
+    await request(logged.app)
+      .post('/api/v1/admin/auth/login')
+      .send({ email, password: PASSWORD })
+      .expect(403);
+    await request(logged.app).post('/api/v1/admin/auth/enrolment/start').send({ token: link }).expect(200);
+    const consoleLink = await enrolmentLink(email);
+
+    const rows = await auditOf(acct!.id);
+    const actions = rows.map((r) => r.action);
+    for (const action of [
+      'staff.invitation_accepted',
+      'staff.mfa_enrolled',
+      'staff.mfa_reset',
+      'staff.mfa_enrolment_link_issued',
+      'staff.mfa_enrolment_started',
+    ])
+      expect(actions).toContain(action);
+    const channels = rows
+      .filter((r) => r.action === 'staff.mfa_enrolment_link_issued')
+      .map((r) => (r.data as { channel: string }).channel);
+    expect(channels.sort()).toEqual(['console', 'email']);
+    expect(await loginOutcomes(acct!.id)).toEqual(
+      expect.arrayContaining(['mfa_failed', 'mfa_success', 'success', 'enrolment_required']),
+    );
+
+    const secretsSeen = [
+      invitation,
+      link,
+      consoleLink,
+      setup.body.data.secret,
+      setup.body.data.otpauthUri,
+      code,
+      PASSWORD,
+      ...enabled.body.data.recoveryCodes,
+    ];
+    const auditText = JSON.stringify(rows);
+    const logText = logs.join('\n');
+    expect(logs.length).toBeGreaterThan(5);
+    for (const secret of secretsSeen) {
+      expect(auditText).not.toContain(secret);
+      expect(logText).not.toContain(secret);
+    }
+    await logged.database.pool.end();
+  });
+
+  it('A15: rate-limits enrolment starts', async () => {
+    const limited = buildTestApp({
+      authLimits: { login: 1000, register: 1000, recovery: 1000, secondFactor: 1000, tokenLink: 2 },
+    });
+    const statuses: number[] = [];
+    for (let i = 0; i < 3; i++)
+      statuses.push(
+        (
+          await request(limited.app)
+            .post('/api/v1/admin/auth/enrolment/start')
+            .send({ token: `not-a-real-token-${i}` })
+        ).status,
+      );
+    expect(statuses).toEqual([400, 400, 429]);
+    await limited.database.pool.end();
+  });
+
+  it('A16: shows recovery codes once and stores only their hashes', async () => {
+    const a = await newStaff(['moderator']);
+    const b = browser(app);
+    const enabled = await enrolWith(b, a.id, await enrolmentLink(a.email));
+    const codes: string[] = enabled.body.data.recoveryCodes;
+    expect(new Set(codes).size).toBe(10);
+    const rows = await db
+      .select()
+      .from(staffRecoveryCodes)
+      .where(eq(staffRecoveryCodes.staffAccountId, a.id));
+    expect(rows.map((r) => r.codeHash).sort()).toEqual(
+      codes.map((c) => sha256(normaliseRecoveryCode(c))).sort(),
+    );
+    const stored = JSON.stringify(rows);
+    for (const c of codes) expect(stored).not.toContain(c);
+    const state = await b.get('/api/v1/admin/auth/session').expect(200);
+    for (const c of codes) expect(JSON.stringify(state.body)).not.toContain(c);
+    await b.post('/api/v1/admin/auth/mfa/enable', { code: '123456' }).expect(403);
+  });
+
+  it('A17: migration 0006 added the enrolment constraints', async () => {
+    const res = await db.execute<{ conname: string; def: string }>(
+      sql`select conname, pg_get_constraintdef(oid) as def from pg_constraint where conname in ('staff_tokens_purpose', 'staff_sessions_purpose', 'staff_sessions_enrol_unverified', 'login_events_outcome') order by conname`,
+    );
+    const defs = Object.fromEntries(res.rows.map((r) => [r.conname, r.def]));
+    expect(Object.keys(defs)).toHaveLength(4);
+    expect(defs.staff_tokens_purpose).toContain('mfa_enrol');
+    expect(defs.login_events_outcome).toContain('enrolment_required');
+    expect(defs.staff_sessions_enrol_unverified).toContain('mfa_verified_at IS NULL');
+  });
+});
+
+// ---- One-time-link rate limit (owner, 2026-11-29): 30 per 10 minutes per IP and endpoint ----
+
+describe('one-time-link rate limit (staff set-up links and invitations)', () => {
+  /** An open invitation for a new email, sent by `inviterId`; returns its plaintext token. */
+  async function invitation(inviterId: string) {
+    const token = randomToken();
+    await db.insert(staffInvitations).values({
+      email: uniqueEmail('office'),
+      name: 'Office Person',
+      tokenHash: sha256(token),
+      invitedByStaffId: inviterId,
+      expiresAt: new Date(Date.now() + 3_600_000),
+    });
+    return token;
+  }
+
+  it('lets more than five people behind one IP enrol and accept invitations (default limits)', async () => {
+    const office = buildTestApp({ authLimits: DEFAULT_AUTH_LIMITS });
+    try {
+      const people = await Promise.all(Array.from({ length: 8 }, () => newStaff(['moderator'])));
+      for (const p of people)
+        await request(office.app)
+          .post('/api/v1/admin/auth/enrolment/start')
+          .send({ token: await enrolmentLink(p.email) })
+          .expect(200);
+      const inviter = await newStaff(['admin']);
+      for (let i = 0; i < 8; i++)
+        await request(office.app)
+          .post('/api/v1/admin/auth/invitations/accept')
+          .send({ token: await invitation(inviter.id), name: `Office Person ${i}`, password: PASSWORD })
+          .expect(201);
+    } finally {
+      await office.database.pool.end();
+    }
+  });
+
+  it('refuses the 31st attempt in 10 minutes per IP, with separate counters per endpoint', async () => {
+    const office = buildTestApp({ authLimits: DEFAULT_AUTH_LIMITS });
+    try {
+      const statuses: number[] = [];
+      for (let i = 0; i < 31; i++)
+        statuses.push(
+          (
+            await request(office.app)
+              .post('/api/v1/admin/auth/enrolment/start')
+              .send({ token: `not-a-real-token-${i}` })
+          ).status,
+        );
+      expect(statuses.slice(0, 30).every((s) => s === 400)).toBe(true);
+      expect(statuses[30]).toBe(429);
+      const limited = await request(office.app)
+        .post('/api/v1/admin/auth/enrolment/start')
+        .send({ token: 'not-a-real-token-x' })
+        .expect(429);
+      expect(limited.body.error.code).toBe('rate_limited');
+      expect(limited.headers['ratelimit-policy']).toMatch(/q=30; w=600/);
+      // Even a valid link waits for the window: the limit applies before the token is looked at.
+      const p = await newStaff(['moderator']);
+      const link = await enrolmentLink(p.email);
+      await request(office.app).post('/api/v1/admin/auth/enrolment/start').send({ token: link }).expect(429);
+      expect(
+        await db.select().from(staffSessions).where(eq(staffSessions.staffAccountId, p.id)),
+      ).toHaveLength(0);
+      // Invitation acceptance has its own counter, untouched by the set-up link attempts.
+      await request(office.app)
+        .post('/api/v1/admin/auth/invitations/accept')
+        .send({ token: 'not-a-real-token-y', name: 'Nobody Here', password: PASSWORD })
+        .expect(400);
+    } finally {
+      await office.database.pool.end();
+    }
+  });
+
+  it('keeps the other staff limits unchanged: sign-in 5 per minute, recovery 5 per 10 minutes', async () => {
+    const office = buildTestApp({ authLimits: DEFAULT_AUTH_LIMITS });
+    try {
+      const email = uniqueEmail('guess');
+      for (let i = 0; i < 5; i++)
+        await request(office.app)
+          .post('/api/v1/admin/auth/login')
+          .send({ email, password: `wrong guess ${i}` })
+          .expect(401);
+      await request(office.app)
+        .post('/api/v1/admin/auth/login')
+        .send({ email, password: 'wrong guess 6' })
+        .expect(429);
+      for (let i = 0; i < 5; i++)
+        await request(office.app).post('/api/v1/admin/auth/password/forgot').send({ email }).expect(202);
+      await request(office.app).post('/api/v1/admin/auth/password/forgot').send({ email }).expect(429);
+      expect(DEFAULT_AUTH_LIMITS).toEqual({
+        login: 5,
+        register: 5,
+        recovery: 5,
+        secondFactor: 5,
+        tokenLink: 30,
+      });
+    } finally {
+      await office.database.pool.end();
+    }
+  });
+
+  it('never consumes a valid link that is refused with 429; it works once the window allows it again', async () => {
+    const limited = buildTestApp({ authLimits: { ...DEFAULT_AUTH_LIMITS, tokenLink: 1 } });
+    vi.useFakeTimers({ toFake: ['Date'] }); // only Date: real timers, and the database keeps its own clock
+    try {
+      // Set-up link.
+      const p = await newStaff(['moderator']);
+      const link = await enrolmentLink(p.email);
+      const start = (token: string) =>
+        request(limited.app).post('/api/v1/admin/auth/enrolment/start').send({ token });
+      await start('not-a-real-token-1').expect(400); // uses the one allowed attempt
+      await start(link).expect(429);
+      const [row] = await db
+        .select()
+        .from(staffTokens)
+        .where(eq(staffTokens.tokenHash, sha256(link)));
+      expect(row!.usedAt).toBeNull();
+      expect(
+        await db.select().from(staffSessions).where(eq(staffSessions.staffAccountId, p.id)),
+      ).toHaveLength(0);
+      expect(
+        (await db.select().from(auditLogs).where(eq(auditLogs.subjectId, p.id))).map((a) => a.action),
+      ).not.toContain('staff.mfa_enrolment_started');
+
+      // Invitation.
+      const inviter = await newStaff(['admin']);
+      const token = await invitation(inviter.id);
+      const accept = (t: string) =>
+        request(limited.app)
+          .post('/api/v1/admin/auth/invitations/accept')
+          .send({ token: t, name: 'Patient Person', password: PASSWORD });
+      await accept('not-a-real-token-2').expect(400);
+      await accept(token).expect(429);
+      const [inv] = await db
+        .select()
+        .from(staffInvitations)
+        .where(eq(staffInvitations.tokenHash, sha256(token)));
+      expect(inv!.acceptedAt).toBeNull();
+      expect(await db.select().from(staffAccounts).where(eq(staffAccounts.email, inv!.email))).toHaveLength(
+        0,
+      );
+
+      // The 10-minute window passes: both links still work, once.
+      vi.setSystemTime(Date.now() + 10 * 60_000 + 1_000);
+      await start(link).expect(200);
+      const [used] = await db
+        .select()
+        .from(staffTokens)
+        .where(eq(staffTokens.tokenHash, sha256(link)));
+      expect(used!.usedAt).not.toBeNull();
+      await accept(token).expect(201);
+      vi.setSystemTime(Date.now() + 10 * 60_000 + 1_000);
+      await start(link).expect(400);
+      await accept(token).expect(400);
+    } finally {
+      vi.useRealTimers();
+      await limited.database.pool.end();
+    }
+  });
+
+  it('refuses a breached password at invitation acceptance without using up the invitation', async () => {
+    const BREACHED = 'breached staff password 1';
+    const checked = buildTestApp({ breachCheck: async (p) => p === BREACHED });
+    try {
+      const inviter = await newStaff(['admin']);
+      const token = await invitation(inviter.id);
+      const res = await request(checked.app)
+        .post('/api/v1/admin/auth/invitations/accept')
+        .send({ token, name: 'Careful Person', password: BREACHED })
+        .expect(400);
+      expect(res.body.error.fields.password[0]).toMatch(/known data breach/);
+      await request(checked.app)
+        .post('/api/v1/admin/auth/invitations/accept')
+        .send({ token, name: 'Careful Person', password: PASSWORD })
+        .expect(201);
+    } finally {
+      await checked.database.pool.end();
+    }
   });
 });

@@ -30,7 +30,7 @@ Staff accounts come only from an invitation or this command (no public staff sig
 npm run staff -- create --email you@example.com --name "Your Name" --role admin   # asks for the password on stdin
 ```
 
-Sign in at the staff portal; it asks you to set up an authenticator app (required). Lost authenticator: `npm run staff -- reset-mfa --email you@example.com`. On a server: `node --env-file=.env dist/cli/staff.js …`.
+The command prints a one-time set-up link (15 minutes): open it to set up an authenticator app (required); a password alone never starts set-up. Expired link: `npm run staff -- enrolment-link --email you@example.com`. Lost authenticator: `npm run staff -- reset-mfa --email you@example.com` (prints a new link). Never paste a set-up link into chat or tickets. On a server: `node --env-file=.env dist/cli/staff.js …`.
 
 ## Commands
 

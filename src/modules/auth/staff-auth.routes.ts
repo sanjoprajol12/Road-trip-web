@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { PERMISSIONS } from '../../common/authz/permissions.js';
 import { AppError } from '../../common/errors.js';
 import type { AppContext } from '../../context.js';
+import type { Db } from '../../database/client.js';
 import type { ApiRegistry } from '../../http/api.js';
 import {
   staffAccountRoles,
@@ -12,6 +13,7 @@ import {
   staffInvitations,
   staffRecoveryCodes,
   staffSessions,
+  staffTokens,
 } from './auth.tables.js';
 import {
   decrypt,
@@ -22,6 +24,7 @@ import {
   normaliseRecoveryCode,
   sha256,
 } from './crypto.js';
+import { lockStaff, voidEnrolmentTokens } from './enrolment.js';
 import { authLimiters } from './limits.js';
 import { mailText } from './messages.js';
 import { burnPasswordCheck, hashPassword, passwordInput, verifyPassword } from './password.js';
@@ -47,6 +50,8 @@ import {
 // Staff authentication (SA-1…SA-11, Q-02, Q-27). Separate accounts, cookie, tables and tokens from riders.
 // Sign-in is two steps: the password creates a short "MFA pending" session that only /admin/auth/* accepts;
 // the authenticator code (or a recovery code) replaces it with a full session. MFA is required for staff.
+// A never-enrolled account gets no session from its password: enrolment starts only from an enrolment link
+// or an accepted invitation, in an `enrol` session that only MFA set-up accepts (enrolment.ts).
 
 const mfaState = z.enum(['enroll', 'verify', 'verified']);
 const staffSelf = z
@@ -85,6 +90,8 @@ export function registerStaffAuth(api: ApiRegistry, ctx: AppContext) {
   const limit = authLimiters(ctx);
   const codeLimit = limit.secondFactor('staff-mfa');
   const recoveryLimit = limit.recovery('staff');
+  const enrolLimit = limit.tokenLink('staff-enrol');
+  const inviteLimit = limit.tokenLink('staff-invite');
   const link = (path: string, token: string) => `${ctx.adminUrl}${path}#token=${encodeURIComponent(token)}`;
   const account = async (id: string) =>
     (await db.select().from(staffAccounts).where(eq(staffAccounts.id, id)))[0]!;
@@ -114,6 +121,24 @@ export function registerStaffAuth(api: ApiRegistry, ctx: AppContext) {
     if (!req.auth?.mfaVerified)
       throw new AppError(401, 'mfa_required', 'Please complete two-step verification.');
   };
+  const requireEnrolment = (req: Request) => {
+    if (req.auth?.purpose !== 'enrol')
+      throw new AppError(
+        403,
+        'enrolment_session_required',
+        'Two-step verification is set up only from a set-up link. Ask an administrator for a new one.',
+      );
+  };
+  /** Locks the account and checks this request's session still exists (a reset may have ended it). */
+  async function lockForEnrolment(tx: Db, req: Request) {
+    const a = await lockStaff(tx, req.auth!.accountId);
+    const [live] = await tx
+      .select({ id: staffSessions.id })
+      .from(staffSessions)
+      .where(eq(staffSessions.id, req.auth!.sessionId));
+    if (!a || !live) throw new AppError(401, 'unauthenticated', 'Please sign in to the staff portal.');
+    return a;
+  }
 
   api.route({
     method: 'get',
@@ -150,6 +175,15 @@ export function registerStaffAuth(api: ApiRegistry, ctx: AppContext) {
         );
         throw new AppError(401, 'invalid_credentials', 'The email or password is not correct.');
       }
+      // Never enrolled: the password alone must not let anyone attach their own authenticator. No session.
+      if (!a.mfaEnrolledAt) {
+        await recordLogin(db, ctx, req, 'staff', a.id, 'enrolment_required');
+        throw new AppError(
+          403,
+          'mfa_enrolment_required',
+          'Two-step verification is not set up for this account yet. Ask an administrator for a new set-up link.',
+        );
+      }
       if (req.auth) await deleteSession(db, 'staff', req.auth.sessionId);
       const s = await createSession(db, ctx, req, 'staff', a.id, { confirmed: true });
       await recordLogin(db, ctx, req, 'staff', a.id, 'success');
@@ -157,7 +191,7 @@ export function registerStaffAuth(api: ApiRegistry, ctx: AppContext) {
       return {
         data: {
           staff: { ...a, isAdmin: false, permissions: [] },
-          mfa: a.mfaEnrolledAt ? ('verify' as const) : ('enroll' as const),
+          mfa: 'verify' as const,
           csrfToken: s.csrfToken,
         },
       };
@@ -169,16 +203,22 @@ export function registerStaffAuth(api: ApiRegistry, ctx: AppContext) {
     path: '/api/v1/admin/auth/mfa/setup',
     access: 'staff-account',
     tag: 'Staff auth',
-    summary: 'Start authenticator enrolment: a new TOTP secret (only before enrolment)',
+    summary: 'Start authenticator enrolment: a new TOTP secret (enrolment session only)',
+    before: [codeLimit],
     response: { description: 'Secret for the authenticator app', schema: mfaSetup },
     handler: async ({ req }) => {
-      const a = await account(req.auth!.accountId);
-      if (a.mfaEnrolledAt) throw new AppError(409, 'conflict', 'Two-step verification is already set up.');
+      requireEnrolment(req);
       const secret = newTotpSecret();
-      await db
-        .update(staffAccounts)
-        .set({ mfaSecretEnc: encrypt(secret, ctx.mfaKey), updatedAt: sql`now()` })
-        .where(eq(staffAccounts.id, a.id));
+      const a = await db.transaction(async (tx) => {
+        const locked = await lockForEnrolment(tx, req);
+        if (locked.mfaEnrolledAt)
+          throw new AppError(409, 'conflict', 'Two-step verification is already set up.');
+        await tx
+          .update(staffAccounts)
+          .set({ mfaSecretEnc: encrypt(secret, ctx.mfaKey), updatedAt: sql`now()` })
+          .where(eq(staffAccounts.id, locked.id));
+        return locked;
+      });
       const label = encodeURIComponent(`My Ride Nepal Staff:${a.email}`);
       const otpauthUri = `otpauth://totp/${label}?secret=${secret}&issuer=${encodeURIComponent('My Ride Nepal Staff')}&algorithm=SHA1&digits=6&period=30`;
       return { data: { secret, otpauthUri } };
@@ -190,20 +230,20 @@ export function registerStaffAuth(api: ApiRegistry, ctx: AppContext) {
     path: '/api/v1/admin/auth/mfa/enable',
     access: 'staff-account',
     tag: 'Staff auth',
-    summary: 'Finish enrolment with a code from the app; returns 10 recovery codes once',
+    summary:
+      'Finish enrolment with a code from the app (enrolment session only); a new full session and 10 recovery codes, shown once',
     before: [codeLimit],
     body: z.object({ code: z.string().trim().max(10) }),
     response: { description: 'Enrolled and signed in', schema: mfaEnabled },
     handler: async ({ body, req, res }) => {
-      const a = await account(req.auth!.accountId);
-      if (a.mfaEnrolledAt || !a.mfaSecretEnc) throw new AppError(409, 'conflict', 'Start the set-up again.');
-      const step = matchTotp(decrypt(a.mfaSecretEnc, ctx.mfaKey), body.code, a.mfaLastStep);
-      if (step === null) {
-        await recordLogin(db, ctx, req, 'staff', a.id, 'mfa_failed');
-        throw invalidCode();
-      }
+      requireEnrolment(req);
       const codes = newRecoveryCodes();
       const s = await db.transaction(async (tx) => {
+        const a = await lockForEnrolment(tx, req);
+        if (a.mfaEnrolledAt || !a.mfaSecretEnc)
+          throw new AppError(409, 'conflict', 'Start the set-up again.');
+        const step = matchTotp(decrypt(a.mfaSecretEnc, ctx.mfaKey), body.code, a.mfaLastStep);
+        if (step === null) return null;
         await tx
           .update(staffAccounts)
           .set({ mfaEnrolledAt: sql`now()`, mfaLastStep: step, updatedAt: sql`now()` })
@@ -218,8 +258,14 @@ export function registerStaffAuth(api: ApiRegistry, ctx: AppContext) {
           subject: { type: 'staff_account', id: a.id },
         });
         await recordLogin(tx, ctx, req, 'staff', a.id, 'mfa_success');
+        await voidEnrolmentTokens(tx, a.id);
+        // Replaces the enrolment session: new id, new CSRF token, a full 8 h session (never the old cookie).
         return rotateSession(tx, ctx, req, res, { mfaVerified: true, confirmed: true });
       });
+      if (!s) {
+        await recordLogin(db, ctx, req, 'staff', req.auth!.accountId, 'mfa_failed');
+        throw invalidCode();
+      }
       return { data: { recoveryCodes: codes, csrfToken: s.csrfToken } };
     },
   });
@@ -238,7 +284,7 @@ export function registerStaffAuth(api: ApiRegistry, ctx: AppContext) {
     response: { description: 'Signed in', schema: staffSession },
     handler: async ({ body, req, res }) => {
       const a = await account(req.auth!.accountId);
-      if (!a.mfaEnrolledAt || !a.mfaSecretEnc)
+      if (req.auth!.purpose === 'enrol' || !a.mfaEnrolledAt || !a.mfaSecretEnc)
         throw new AppError(409, 'conflict', 'Set up two-step verification first.');
       const s = await db.transaction(async (tx) => {
         if ('code' in body) {
@@ -420,11 +466,16 @@ export function registerStaffAuth(api: ApiRegistry, ctx: AppContext) {
     path: '/api/v1/admin/auth/invitations/accept',
     access: 'public',
     tag: 'Staff auth',
-    summary: 'Accept a staff invitation (single use, 72 hours) and choose a password (SA-3, P4)',
-    before: [recoveryLimit],
+    summary:
+      'Accept a staff invitation (single use, 72 hours), choose a password, and get an enrolment session for MFA set-up (SA-3, P4)',
+    before: [inviteLimit],
     body: tokenBody.extend({ name: z.string().trim().min(2).max(80), password: z.string().max(1024) }),
-    response: { status: 201, description: 'Account created; sign in and set up MFA next', schema: done },
-    handler: async ({ body, req }) => {
+    response: {
+      status: 201,
+      description: 'Account created; an enrolment session follows (set up MFA next)',
+      schema: staffSession,
+    },
+    handler: async ({ body, req, res }) => {
       await acceptNewPassword(ctx, body.password);
       const passwordHash = await hashPassword(body.password);
       const created = await db.transaction(async (tx) => {
@@ -461,10 +512,64 @@ export function registerStaffAuth(api: ApiRegistry, ctx: AppContext) {
           subject: { type: 'staff_account', id: a.id },
           data: { invitationId: inv.id, invitedBy: inv.invitedByStaffId },
         });
-        return a;
+        // The invitation (mailbox proof, 72 h) is the binding: enrolment follows on the same screen.
+        if (req.auth) await deleteSession(tx, 'staff', req.auth.sessionId);
+        return { a, session: await createSession(tx, ctx, req, 'staff', a.id, { enrol: true }) };
       });
       if (!created) throw invalidToken();
-      return ok;
+      return enrolmentStarted(res, created.a, created.session);
     },
   });
+
+  api.route({
+    method: 'post',
+    path: '/api/v1/admin/auth/enrolment/start',
+    access: 'public',
+    tag: 'Staff auth',
+    summary:
+      'Open an MFA enrolment link (single use, 15 minutes): an enrolment session that only MFA set-up accepts',
+    before: [enrolLimit],
+    body: tokenBody,
+    response: { description: 'Enrolment session; set up the authenticator next', schema: staffSession },
+    handler: async ({ body, req, res }) => {
+      const started = await db.transaction(async (tx) => {
+        const [t] = await tx
+          .select({ staffAccountId: staffTokens.staffAccountId })
+          .from(staffTokens)
+          .where(and(eq(staffTokens.tokenHash, sha256(body.token)), eq(staffTokens.purpose, 'mfa_enrol')));
+        if (!t) return null;
+        // Lock first, then consume: a reset or a newer link that committed meanwhile has deleted this token.
+        const a = await lockStaff(tx, t.staffAccountId);
+        const id = await consumeToken(tx, 'staff', body.token, 'mfa_enrol');
+        if (!id || !a || a.status !== 'active' || a.mfaEnrolledAt) return null;
+        await tx
+          .delete(staffSessions)
+          .where(and(eq(staffSessions.staffAccountId, a.id), eq(staffSessions.purpose, 'enrol')));
+        if (req.auth) await deleteSession(tx, 'staff', req.auth.sessionId);
+        await audit(tx, ctx, req, {
+          actor: { type: 'staff', id: a.id },
+          action: 'staff.mfa_enrolment_started',
+          subject: { type: 'staff_account', id: a.id },
+        });
+        return { a, session: await createSession(tx, ctx, req, 'staff', a.id, { enrol: true }) };
+      });
+      if (!started) throw invalidToken();
+      return enrolmentStarted(res, started.a, started.session);
+    },
+  });
+
+  function enrolmentStarted(
+    res: Parameters<typeof setSessionCookie>[1],
+    a: typeof staffAccounts.$inferSelect,
+    s: Awaited<ReturnType<typeof createSession>>,
+  ) {
+    setSessionCookie(ctx, res, 'staff', s.token, s.absoluteExpiresAt);
+    return {
+      data: {
+        staff: { ...a, isAdmin: false, permissions: [] },
+        mfa: 'enroll' as const,
+        csrfToken: s.csrfToken,
+      },
+    };
+  }
 }

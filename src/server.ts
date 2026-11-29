@@ -1,7 +1,7 @@
 import { createApp } from './app.js';
 import { loadEnv } from './config/env.js';
 import { createDatabase } from './database/client.js';
-import { ensureEmailQueue, queueEmail } from './jobs/email.js';
+import { emailJobKey, ensureEmailQueue, queueEmail } from './jobs/email.js';
 import { createQueue } from './jobs/queue.js';
 import { createLogger } from './logger.js';
 import { pwnedPasswordsCheck } from './modules/auth/password.js';
@@ -11,6 +11,7 @@ const logger = createLogger(env.LOG_LEVEL);
 const database = createDatabase(env.DATABASE_URL);
 // The API only sends jobs; the worker process delivers them (TD-13, TD-16).
 const queue = createQueue(env.DATABASE_URL, { worker: false });
+const mailKey = emailJobKey(env.MFA_ENCRYPTION_KEY);
 queue.on('error', (err) => logger.error({ err }, 'queue error'));
 await queue.start();
 await ensureEmailQueue(queue);
@@ -25,7 +26,7 @@ const app = createApp({
   adminUrl: env.ADMIN_URL,
   ipHmacSecret: env.IP_HMAC_SECRET,
   mfaEncryptionKey: env.MFA_ENCRYPTION_KEY,
-  sendMail: (m) => queueEmail(queue, m),
+  sendMail: (m) => queueEmail(queue, m, mailKey),
   breachCheck: env.BREACHED_PASSWORD_CHECK
     ? pwnedPasswordsCheck(fetch, (err) => logger.warn({ err }, 'breached-password check unavailable'))
     : undefined,

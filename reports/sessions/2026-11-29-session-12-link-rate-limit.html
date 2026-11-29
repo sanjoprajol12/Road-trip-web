@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Session 12: Link Rate Limit</title>
+<style>
+  :root { --page:#ffffff; --surface:#f5f6f7; --line:#e1e4e8; --ink:#16181b; --muted:#575c63; --success:#2f6b3d; --warning:#8a5a00; --danger:#b42318; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--page); color:var(--ink); font:16px/1.55 system-ui, sans-serif; }
+  main { max-width:56rem; margin:0 auto; padding:32px 16px 64px; }
+  h1 { font-size:2rem; line-height:1.15; margin:0 0 4px; }
+  h2 { font-size:1.25rem; margin:40px 0 12px; padding-top:16px; border-top:1px solid var(--line); }
+  h3 { font-size:1.0625rem; margin:24px 0 8px; }
+  .meta { color:var(--muted); margin:0 0 24px; }
+  table { width:100%; border-collapse:collapse; font-size:.9375rem; }
+  th, td { text-align:left; vertical-align:top; padding:8px 12px; border-bottom:1px solid var(--line); }
+  th { font-size:.75rem; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); background:var(--surface); }
+  code { font-size:.875em; overflow-wrap:anywhere; }
+  .ok { color:var(--success); font-weight:600; }
+  .warn { color:var(--warning); font-weight:600; }
+  .bad { color:var(--danger); font-weight:600; }
+  ul, ol { padding-left:20px; }
+  @media (max-width: 640px) { table, thead, tbody, tr, th, td { display:block; } thead { display:none; } td { border:0; padding:4px 12px; } tr { border-bottom:1px solid var(--line); padding:8px 0; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Session 12: Link Rate Limit</h1>
+  <p class="meta">My Ride Nepal (Node rebuild) · <time datetime="2026-11-29">29 November 2026</time> · token-endpoint rate limit and E2E breached-password setting · tested locally, uncommitted, waiting for the owner's review · nothing committed or pushed</p>
+
+  <h2>Goal</h2>
+  <p>Two items approved by the owner after the S1.2 review, before S1.2b or S1.3: (A) give the staff set-up link (<code>POST /admin/auth/enrolment/start</code>) and invitation acceptance (<code>POST /admin/auth/invitations/accept</code>) their own per-IP limit of 30 per 10 minutes, leaving every other limit unchanged; (B) turn the breached-password check off in the E2E environment only, keeping mocked tests for breached, clean and failing service responses.</p>
+
+  <h2>Current State</h2>
+  <table>
+    <thead><tr><th>Repository</th><th>State</th></tr></thead>
+    <tbody>
+      <tr><td>backend (Road-trip-web)</td><td><code>develop</code> 882b703 = origin; uncommitted: S1.1, the S1.2 fixture script, and this session's limit change, tests and docs</td></tr>
+      <tr><td>frontend (Road-trip-front)</td><td>44fb7ab = origin; unchanged in this session</td></tr>
+      <tr><td>admin (Road-trip-admin)</td><td>951e681 = origin; uncommitted S1.2; this session changed one test comment and condition</td></tr>
+    </tbody>
+  </table>
+  <p>Security gates: the S1.1 fix counts only after the owner's review and commit; shared rate-limit storage (R1) is not built, so every limit, the new one included, is per API process and the API runs as one instance. No real staff account; only throwaway accounts on <code>myridenepal_test</code> and <code>myridenepal_e2e</code>.</p>
+
+  <h2>Active Files</h2>
+  <table>
+    <thead><tr><th>Repository</th><th>Files changed in this session</th></tr></thead>
+    <tbody>
+      <tr><td>backend: code</td><td><code>src/context.ts</code> (<code>AuthLimits.tokenLink</code>, default 30), <code>src/modules/auth/limits.ts</code> (the <code>tokenLink</code> limiter: 10 minutes, key = scope + IP), <code>src/modules/auth/staff-auth.routes.ts</code> (<code>enrolment/start</code> → <code>tokenLink('staff-enrol')</code>; <code>invitations/accept</code> → <code>tokenLink('staff-invite')</code>)</td></tr>
+      <tr><td>backend: tests</td><td><code>tests/auth-staff.test.ts</code> (new block "one-time-link rate limit"; A15 lowers <code>tokenLink</code>), <code>tests/auth-units.test.ts</code> (breach service 503), <code>tests/helpers.ts</code> (test default for <code>tokenLink</code>)</td></tr>
+      <tr><td>backend: docs</td><td><code>docs/security/ACCOUNT_AND_SESSION_POLICY.md</code> §7, <code>docs/api/API_DESIGN.md</code> §6, <code>docs/architecture/TECHNICAL_DECISIONS.md</code> (TD-27 note), <code>docs/architecture/acceptance/S1-identity-and-access.md</code> (A15), <code>CLAUDE.md</code> (E2E commands), <code>handoff.md</code>, this report</td></tr>
+      <tr><td>backend: local, git-ignored</td><td><code>.env.e2e</code> line 20: <code>BREACHED_PASSWORD_CHECK=true</code> → <code>false</code> (backup <code>~/.cache/mrn-s12-fix/env.e2e.before</code>)</td></tr>
+      <tr><td>admin</td><td><code>e2e/staff-auth.spec.ts</code>: header comment with the new limit; the used-link check now runs in every browser project</td></tr>
+      <tr><td>frontend</td><td>none</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Changes Made</h2>
+  <h3>A. One-time-link rate limit</h3>
+  <ul>
+    <li>Inspected first: limits are <code>express-rate-limit</code> in-memory stores built in <code>limits.ts</code> from <code>AuthLimits</code>; <code>createApp</code> takes <code>Partial&lt;AuthLimits&gt;</code>, so a new key keeps every caller compatible. The two endpoints used <code>recovery</code> (5 per 10 minutes, email + IP); their bodies carry no email, so the key collapsed to the IP and both shared the <code>staff</code> or <code>staff-enrol</code> counter.</li>
+    <li>Now: <b>30 per 10 minutes per IP, a separate counter for each endpoint</b>. The general <code>/api</code> limit (120 per minute per IP) still applies on top. Staff forgot and reset keep <code>recovery</code>; sign-in, sign-up and code limits are unchanged.</li>
+    <li>Unchanged on purpose: 256-bit tokens, SHA-256 at rest, one-<code>UPDATE</code> consumption under the account lock, generic <code>invalid_token</code>, audit entries without secrets.</li>
+  </ul>
+  <h3>B. E2E breached-password setting</h3>
+  <ul>
+    <li><code>.env.e2e</code> only. <code>.env</code> and <code>.env.example</code> (development, <code>true</code>) and the test files are byte-identical (md5). The E2E API process had no override in its environment, so the run used the file's value.</li>
+    <li>Mocked tests: <code>auth-units</code> "breached-password check" (listed suffix found; unlisted and padding entries pass; network failure and, new, a 503 answer fail open and are reported), <code>auth-rider</code> (breached password refused at sign-up through an injected check), and new in <code>auth-staff</code>: a breached password refused at invitation acceptance without using up the invitation. Failing open on a service failure is the existing Q-27 decision (the check is a safeguard and must not block sign-ups when the service is down); the failure is reported to the log.</li>
+  </ul>
+
+  <h2>Tests</h2>
+  <table>
+    <thead><tr><th>Check</th><th>Result</th></tr></thead>
+    <tbody>
+      <tr><td>New: 8 people behind one IP enrol, and 8 accept invitations (default limits)</td><td class="ok">passed (failed with the old limit of 5: checked, restored)</td></tr>
+      <tr><td>New: 30 attempts answer 400, the 31st 429 <code>rate_limited</code>, <code>RateLimit-Policy</code> q=30 w=600; a valid link while limited gets 429 and creates no session; invitation acceptance keeps its own counter</td><td class="ok">passed</td></tr>
+      <tr><td>New: staff sign-in still 5 per minute, staff forgot still 5 per 10 minutes, defaults unchanged</td><td class="ok">passed</td></tr>
+      <tr><td>New: breached password at invitation acceptance refused, invitation still usable; breach service 503 fails open and reports</td><td class="ok">passed</td></tr>
+      <tr><td>Existing limit tests (rider sign-in, sign-up, recovery; staff A15; general <code>/api</code> 429)</td><td class="ok">passed</td></tr>
+      <tr><td>backend <code>npm run check</code></td><td class="ok">exit 0: 137 tests (132 + 5), build, 0 vulnerabilities</td></tr>
+      <tr><td>frontend and admin <code>npm run check</code></td><td class="ok">exit 0: 3 and 27 tests, builds, 0 vulnerabilities</td></tr>
+      <tr><td>OpenAPI drift</td><td class="ok"><code>openapi.json</code> byte-identical after regeneration; both apps' generated types identical to it</td></tr>
+      <tr><td>admin E2E (Chromium, Firefox, mobile) against the local backend</td><td class="ok">27 passed; fixture file deleted by teardown; no <code>#token=</code> in the log</td></tr>
+      <tr><td>frontend E2E (Chromium, Firefox, mobile)</td><td class="ok">9 passed</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Failed Attempts</h2>
+  <ul>
+    <li>The first edit script stopped on an import block that Prettier had reformatted, so nothing was written; the A15 test then failed as expected (it still lowered <code>recovery</code>). Re-applied against the real text: all passing.</li>
+  </ul>
+
+  <h2>Known Issues</h2>
+  <ul>
+    <li>All limits, including the new one, are in memory per process until R1: one API instance only.</li>
+    <li>Admin CI fails until the backend (S1.1, the fixture script and this change) is on GitHub.</li>
+    <li>Earlier and still open: emailed links in plain text in <code>pgboss.job</code>; flaky AES test (about 1 in 256); Claude co-author trailer on admin <code>develop</code> commit 8a8c7f5; Firefox axe crash (axe runs in Chromium and mobile); NVDA, VoiceOver and local WebKit unverified; dev database not migrated to 0006; session 8 report missing.</li>
+  </ul>
+
+  <h2>Next Steps</h2>
+  <ol>
+    <li>Owner: review sessions 9 (S1.1), 11 (S1.2) and 12 (this).</li>
+    <li>Owner: commit each repository separately; push <b>backend first</b>, then frontend, then admin; watch the three workflows.</li>
+    <li>Owner, locally: <code>npm run db:migrate</code> in the backend before <code>npm run dev</code>.</li>
+    <li>Then S1.2b, after approval.</li>
+  </ol>
+</main>
+</body>
+</html>

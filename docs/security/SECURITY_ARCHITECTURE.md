@@ -28,7 +28,7 @@ The rules in force, with the code and test for each, are in `ACCOUNT_AND_SESSION
 | Cookie | `mrn_session` | `mrn_staff_session` (path `/api/v1/admin`) |
 | Idle / absolute lifetime | 30 min / 30 days (Q-27) | 15 min / 8 h (Q-27) |
 | Password length | 12–128 (Q-27) | 12–128 (Q-27) |
-| MFA | optional, offered later (Q-27) | **required**: TOTP + recovery codes, enrolled at the first sign-in (Q-27, built in S1) |
+| MFA | optional, offered later (Q-27) | **required**: TOTP + recovery codes, enrolled from a set-up link or an accepted invitation (Q-27, built in S1; enrolment hardened in S1.1) |
 | Reset link goes to | the frontend origin | the admin origin |
 
 The session middleware picks the audience **by path**: `/api/v1/admin/*` reads only the staff cookie and table, and everything else reads only the rider cookie and table. A rider's credentials or cookie can never reach a staff route (SA-7, tested).
@@ -59,7 +59,7 @@ Changing the password, privilege changes (roles, invitations), deleting the acco
 
 ### 2.6 Staff MFA (Q-27, built in S1)
 
-TOTP (RFC 6238) with an AES-256-GCM encrypted secret, 10 single-use recovery codes (hashed), required for every staff member with enrolment at the first sign-in (no grace period). A staff session stays "MFA pending" (10 minutes at most, accepted only by `/api/v1/admin/auth/*`) until the code is checked. Audited: enrolment, a recovery code used, a reset.
+TOTP (RFC 6238) with an AES-256-GCM encrypted secret, 10 single-use recovery codes (hashed), required for every staff member (no grace period); enrolment only from a single-use 15-minute set-up link or an accepted invitation, never from the password alone (S1.1, implemented and tested locally 2026-11-29, uncommitted, awaiting the owner's review; ACCOUNT_AND_SESSION_POLICY §5). A staff session stays "MFA pending" (10 minutes at most, accepted only by `/api/v1/admin/auth/*`) until the code is checked. Audited: enrolment, a recovery code used, a reset.
 
 ### 2.7 Login activity
 
@@ -158,6 +158,7 @@ TOTP (RFC 6238) with an AES-256-GCM encrypted secret, 10 single-use recovery cod
 - Secrets in the backend environment: `DATABASE_URL` (app role), `SESSION_SECRET`-style keys for HMACs, `SETTINGS_ENCRYPTION_KEY` (32 bytes, for encrypted settings). Migration credentials (`MIGRATION_DATABASE_URL`, owner role) exist only in the deploy step, **never in the running app** (a lesson from the old project).
 - Encrypted settings (SMTP password, storage keys): AES-256-GCM with a random IV per value; responses show only `"••••" + last 4`. Rotating the key = re-encrypting with a script.
 - Secrets in logs: pino `redact` paths for authorization, cookie, password, token and secret fields.
+- Queued emails (pg-boss job data) are AES-256-GCM encrypted with a key derived from `MFA_ENCRYPTION_KEY` (HKDF-SHA256, own label), so one-time links and addresses are never stored readable (session 13; ACCOUNT_AND_SESSION_POLICY §4).
 
 ## 6. Privacy
 

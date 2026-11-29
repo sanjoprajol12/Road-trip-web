@@ -14,6 +14,8 @@ declare global {
         absoluteExpiresAt: Date;
         confirmedAt: Date | null;
         mfaVerified: boolean;
+        /** Staff only: `enrol` sessions come from an enrolment link and only reach MFA set-up. */
+        purpose: 'sign_in' | 'enrol';
       };
     }
   }

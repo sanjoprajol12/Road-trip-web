@@ -14,7 +14,8 @@ export function audit(db: Db, ctx: AppContext, req: Request, entry: Omit<AuditEn
   return recordAudit(db, { ...entry, ip: req.ip, requestId: String(req.id) }, ctx.ipSecret);
 }
 
-export type LoginOutcome = 'success' | 'bad_credentials' | 'account_inactive' | 'mfa_success' | 'mfa_failed';
+export type LoginOutcome =
+  'success' | 'bad_credentials' | 'account_inactive' | 'mfa_success' | 'mfa_failed' | 'enrolment_required';
 
 export function recordLogin(
   db: Db,
@@ -51,9 +52,13 @@ export async function acceptNewPassword(ctx: AppContext, password: string, field
     });
 }
 
-// ---- One-time tokens (email confirmation, password reset): hashed, purpose-bound, single use ----
+// ---- One-time tokens (email confirmation, password reset, staff MFA enrolment): hashed, purpose-bound, single use ----
 
-export const TOKEN_TTL = { email_verify: 24 * 60 * 60_000, password_reset: 30 * 60_000 } as const;
+export const TOKEN_TTL = {
+  email_verify: 24 * 60 * 60_000,
+  password_reset: 30 * 60_000,
+  mfa_enrol: 15 * 60_000,
+} as const;
 type Purpose = keyof typeof TOKEN_TTL;
 
 /** Issues a token and voids every older unused token of the same purpose for that account. */

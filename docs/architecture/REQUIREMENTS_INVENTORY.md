@@ -285,7 +285,7 @@ Confirmed by the owner on 2026-11-27: riders register publicly; staff have a sep
 |---|---|---|---|---|---|---|
 | SA-1 | Separate sign-in screens and endpoints for riders and staff | — | — | S1 | `src/modules/auth/rider.routes.ts`, `src/modules/auth/staff-auth.routes.ts` | `tests/auth-rider.test.ts` audience separation |
 | SA-2 | Separate authorization: staff endpoints accept only staff sessions; rider endpoints only rider sessions | — | — | S1 | `src/modules/auth/sessions.ts` audience by path | `tests/auth-rider.test.ts` audience separation; `tests/auth-staff.test.ts` staff sessions |
-| SA-3 | Staff accounts are created only by invitation or a server console command | ADM | — | S1 | `src/modules/auth/staff-auth.routes.ts` invitations/accept; `npm run staff` (`src/cli/staff.ts`) | `tests/auth-staff.test.ts` invitations |
+| SA-3 | Staff accounts are created only by invitation or a server console command | ADM | — | S1 | `src/modules/auth/staff-auth.routes.ts` invitations/accept (leads straight into enrolment, S1.1); `npm run staff` (`src/cli/staff.ts`: `create`, `enrolment-link`, `reset-mfa`) | `tests/auth-staff.test.ts` invitations; S1.1 A4, A12 |
 | SA-4 | No public staff registration route | — | — | S1 | no route exists (registry) | `tests/auth-staff.test.ts` "has no public staff registration route" |
 | SA-5 | Registration ignores extra fields; no privilege escalation by request manipulation | — | — | S1 | Zod body schemas strip unknown fields | `tests/auth-rider.test.ts` "ignores privilege fields" |
 | SA-6 | No frontend-only authorization | — | — | S1 | every check in the API; the session state lists permissions only for navigation | `tests/auth-staff.test.ts` |
@@ -294,7 +294,7 @@ Confirmed by the owner on 2026-11-27: riders register publicly; staff have a sep
 | SA-9 | Separate staff password reset; tokens never cross audiences | — | — | S1 | `staff_tokens` table; reset links to ADMIN_URL | `tests/auth-staff.test.ts` "never accepts a rider reset token at the staff endpoint" |
 | SA-10 | CSRF protection on every state-changing request; CORS closed by default | — | — | F | origin check + session-bound CSRF token (`csrfCheck`) + SameSite=Strict | `tests/security.test.ts`; `tests/auth-rider.test.ts` CSRF token; `tests/auth-staff.test.ts` |
 | SA-11 | Tests prove a rider cannot authenticate as staff | — | — | S1 | as SA-7 | `tests/auth-rider.test.ts`; `tests/auth-staff.test.ts` |
-| — | Explicit, audited link between a staff account and its holder's rider account (only feeds the no-self-review rule) | ST | G13 | S1 | — | — |
+| — | Explicit, audited link between a staff account and its holder's rider account (only feeds the no-self-review rule) | ST | G13 | S3 (moved from S1 by the owner, 2026-11-29, D5) | — | — |
 
 ## 12. Staff users, roles and permissions (N3)
 
@@ -311,7 +311,7 @@ Confirmed by the owner on 2026-11-27: riders register publicly; staff have a sep
 | P9 | Audit log entries for every account, role and permission action | SYS | H7 | S1 | `audit()` in every account, role and session action (list: ACCOUNT_AND_SESSION_POLICY §8) | `tests/auth-rider.test.ts`; `tests/auth-staff.test.ts` |
 | P10 | Staff roles stay separate from rider verification; no verification ever grants a staff permission | — | — | S1 | — | — |
 | P11 | Enforced in backend middleware and service checks; tested at the API level | — | — | S1 | route guards + service checks | `tests/auth-staff.test.ts` |
-| P12 | Staff MFA: authenticator app with recovery codes (required: Q-27) | ST | Q-03 | S1 | `src/modules/auth/staff-auth.routes.ts` MFA setup/enable/verify, recovery codes; required (Q-27), built in S1 | `tests/auth-units.test.ts` TOTP; `tests/auth-staff.test.ts` staff MFA |
+| P12 | Staff MFA: authenticator app with recovery codes (required: Q-27) | ST | Q-03 | S1 | `src/modules/auth/staff-auth.routes.ts` MFA setup/enable/verify, recovery codes; required (Q-27), built in S1; first enrolment only from a set-up link or invitation (`src/modules/auth/enrolment.ts`, migration 0006; S1.1, uncommitted, awaiting review) | `tests/auth-units.test.ts` TOTP; `tests/auth-staff.test.ts` staff MFA, "staff MFA first enrolment (S1.1)" A1–A17 |
 | — | Audit log viewer with filters (`audit.view`) | ST | H7 | S1 | — | — |
 
 ## 13. Site settings (N1)

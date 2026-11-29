@@ -14,10 +14,10 @@ import {
   staffAccounts,
   staffInvitationRoles,
   staffInvitations,
-  staffRecoveryCodes,
   users,
 } from '../auth/auth.tables.js';
 import { randomToken, sha256 } from '../auth/crypto.js';
+import { clearStaffMfa, enrolmentUrl, issueEnrolmentToken, lockStaff } from '../auth/enrolment.js';
 import { mailText } from '../auth/messages.js';
 import { revokeSessions } from '../auth/sessions.js';
 import { audit, emailSchema, issueToken, pageMeta, pageQuery } from '../auth/support.js';
@@ -352,25 +352,37 @@ export function registerAccountAdmin(api: ApiRegistry, ctx: AppContext) {
     permission: 'users.manage_staff',
     recentPassword: true,
     tag: 'Staff',
-    summary: 'Clear a staff member’s authenticator (lost device). They enrol again at the next sign-in',
+    summary:
+      'Clear a staff member’s authenticator (lost device), end their sessions, and email them a 15-minute set-up link (active accounts only)',
     params: idParam,
     response: { description: 'Reset', schema: done },
     handler: async ({ params, req }) => {
       notYourself(actorOf(req), params.id);
       await findStaff(params.id);
-      await db.transaction(async (tx) => {
-        await tx
-          .update(staffAccounts)
-          .set({ mfaSecretEnc: null, mfaEnrolledAt: null, mfaLastStep: null, updatedAt: sql`now()` })
-          .where(eq(staffAccounts.id, params.id));
-        await tx.delete(staffRecoveryCodes).where(eq(staffRecoveryCodes.staffAccountId, params.id));
-        await revokeSessions(tx, 'staff', params.id);
+      const sent = await db.transaction(async (tx) => {
+        const a = (await lockStaff(tx, params.id))!;
+        await clearStaffMfa(tx, a.id);
         await audit(tx, ctx, req, {
           actor: staffActor(req),
           action: 'staff.mfa_reset',
-          subject: { type: 'staff_account', id: params.id },
+          subject: { type: 'staff_account', id: a.id },
         });
+        // A suspended or deactivated person gets no link; reset again after reactivating them.
+        if (a.status !== 'active') return null;
+        const token = await issueEnrolmentToken(tx, a.id);
+        await audit(tx, ctx, req, {
+          actor: staffActor(req),
+          action: 'staff.mfa_enrolment_link_issued',
+          subject: { type: 'staff_account', id: a.id },
+          data: { channel: 'email' },
+        });
+        return { email: a.email, token };
       });
+      if (sent)
+        await ctx.sendMail({
+          to: sent.email,
+          ...mailText('en', 'staffEnrolment', enrolmentUrl(ctx.adminUrl, sent.token)),
+        });
       return ok;
     },
   });

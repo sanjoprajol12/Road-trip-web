@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Session 10: S1.2 Plan</title>
+<style>
+  :root { --page:#ffffff; --surface:#f5f6f7; --line:#e1e4e8; --ink:#16181b; --muted:#575c63; --success:#2f6b3d; --warning:#8a5a00; --danger:#b42318; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--page); color:var(--ink); font:16px/1.55 system-ui, sans-serif; }
+  main { max-width:56rem; margin:0 auto; padding:32px 16px 64px; }
+  h1 { font-size:2rem; line-height:1.15; margin:0 0 4px; }
+  h2 { font-size:1.25rem; margin:40px 0 12px; padding-top:16px; border-top:1px solid var(--line); }
+  h3 { font-size:1.0625rem; margin:24px 0 8px; }
+  .meta { color:var(--muted); margin:0 0 24px; }
+  table { width:100%; border-collapse:collapse; font-size:.9375rem; }
+  th, td { text-align:left; vertical-align:top; padding:8px 12px; border-bottom:1px solid var(--line); }
+  th { font-size:.75rem; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); background:var(--surface); }
+  code { font-size:.875em; overflow-wrap:anywhere; }
+  .ok { color:var(--success); font-weight:600; }
+  .warn { color:var(--warning); font-weight:600; }
+  .bad { color:var(--danger); font-weight:600; }
+  ul, ol { padding-left:20px; }
+  @media (max-width: 640px) { table, thead, tbody, tr, th, td { display:block; } thead { display:none; } td { border:0; padding:4px 12px; } tr { border-bottom:1px solid var(--line); padding:8px 0; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Session 10: S1.2 Plan</h1>
+  <p class="meta">My Ride Nepal (Node rebuild) · <time datetime="2026-11-29">29 November 2026</time> · S1.2 staff MFA enrolment screens · plan presented, waiting for the owner's approval · no application code changed, no commits</p>
+
+  <h2>Goal</h2>
+  <p>Inspect the repositories, verify the S1.1 API contract and the generated types, and present the S1.2 implementation plan (the staff first-enrolment journey in the admin app, with the B9 link-fragment rules), with any conflicts. Nothing is implemented before approval.</p>
+
+  <h2>Current State</h2>
+  <table>
+    <thead><tr><th>Repository</th><th>State</th></tr></thead>
+    <tbody>
+      <tr><td>backend (Road-trip-web)</td><td><code>develop</code> 882b703 = origin; 29 uncommitted entries (S1.1 code, migration 0006, tests, docs, session 9 report): implemented and tested locally, <b>not committed</b></td></tr>
+      <tr><td>frontend (Road-trip-front)</td><td>44fb7ab = origin; 1 uncommitted file: regenerated <code>src/lib/api/schema.d.ts</code></td></tr>
+      <tr><td>admin (Road-trip-admin)</td><td>951e681 = origin; 1 uncommitted file: regenerated <code>src/lib/api/schema.d.ts</code></td></tr>
+      <tr><td>Backups</td><td class="ok"><code>~/.cache/mrn-s11-backup/</code>, <code>~/.cache/mrn-freshclone/</code>, <code>~/.cache/mrn-attribution-check/</code> intact; no stashes or extra worktrees</td></tr>
+      <tr><td>API contract</td><td class="ok">types generated from <code>backend/openapi.json</code> (apps' Prettier config) are byte-identical to both apps' <code>schema.d.ts</code>; no contract defect</td></tr>
+    </tbody>
+  </table>
+  <p>Security gates: the staff MFA first-enrolment fix (S1.1) counts as met only after the owner's review and commit. Shared rate-limit storage (R1) is not built: one API instance only. No real staff account exists.</p>
+
+  <h2>Conflicts and decisions for the owner</h2>
+  <table>
+    <thead><tr><th>#</th><th>Conflict</th><th>Recommendation</th></tr></thead>
+    <tbody>
+      <tr><td>C1</td><td>Scope: this request is the enrolment journey; the S1.2 criteria written in session 9 (B1–B8) also cover sign-in, forgot/reset, password change, idle warning and permission navigation</td><td>S1.2 = enrolment link, invitation acceptance, QR set-up, verification, recovery codes, sign-in (password + code or recovery code) and sign-out, and a route guard into the portal. Forgot/reset, password change, idle warning and permission navigation become S1.2b, planned after this</td></tr>
+      <tr><td>C2</td><td>Browser tests need never-enrolled staff accounts and fresh 15-minute links; only the backend can create them, and the admin CI runs no worker and reads no mail</td><td>A backend script <code>npm run e2e:staff-fixtures</code> that refuses any database except <code>myridenepal_e2e</code> and writes links, an invitation token and test passwords to a file outside the repositories (mode 600); the admin E2E reads its path from <code>E2E_STAFF_FIXTURES</code>; one added step in the admin CI. No backend behaviour changes</td></tr>
+      <tr><td>C3</td><td><code>qrcode</code> 1.5.4 (MIT, approved by name) has three runtime dependencies, including <code>yargs</code> (CLI only), and few recent releases</td><td>Keep the approval but consider <code>uqr</code> (MIT, unjs, no dependencies, SVG output). Owner's choice; verified under TD-24 either way</td></tr>
+      <tr><td>C4</td><td>TD-17 names React Hook Form + Zod; neither is in the admin app</td><td>Plain controlled forms for these four small forms (no new dependency); record the deviation in TD-27</td></tr>
+      <tr><td>C5</td><td>The admin CI checks out backend <code>develop</code> from GitHub, which does not have S1.1 yet</td><td>Commit and push backend S1.1 before admin S1.2, or the admin CI's E2E fails (no enrolment route)</td></tr>
+      <tr><td>C6</td><td>The admin smoke tests expect a public overview; S1.2 puts it behind sign-in</td><td>The service status moves to the sign-in page; the smoke tests follow it</td></tr>
+      <tr><td>C7</td><td>Native <code>&lt;dialog&gt;</code> (D2, B7) is not needed by any S1.2 screen</td><td>B7 moves to S1.3, where confirmations first appear</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Planned S1.2 design (summary; full plan in the session 10 chat)</h2>
+  <ul>
+    <li><b>Admin app only.</b> The public website has no staff screens and is not changed.</li>
+    <li><b>B9:</b> one helper reads <code>#token</code>, removes it at once with <code>history.replaceState</code> and returns it. The enrolment page sends it straight to <code>/enrolment/start</code> from a plain function call (not a TanStack mutation, which would keep it in the mutation cache). The invitation page holds it in a component ref until submit. It never touches storage, query cache, router state, logs or error text. <code>&lt;meta name="referrer" content="no-referrer"&gt;</code> as defence in depth.</li>
+    <li><b>Screens:</b> <code>/enrol</code>, <code>/accept-invitation</code>, <code>/sign-in</code>; the portal behind a guard; QR drawn locally plus the secret as text; a 6-digit code field (<code>autocomplete="one-time-code"</code>); recovery codes once, with copy and download, and a confirmation before continuing; expired, used, missing and network-failure states; the new session takes over after enabling.</li>
+    <li><b>Tests:</b> component tests (helper, page states, client), browser E2E over HTTP (journeys, wrong code, reused link, leak checks for URL, storages, console, requests and DOM, cookie replaced, axe, 360px), and the existing checks in all three repositories.</li>
+  </ul>
+
+  <h2>Active Files</h2>
+  <ul>
+    <li>Read: <code>handoff.md</code>, <code>docs/architecture/IMPLEMENTATION_ROADMAP.md</code>, <code>docs/architecture/acceptance/S1-identity-and-access.md</code>, session 9 report, <code>backend/openapi.json</code>, <code>backend/src/modules/auth/staff-auth.routes.ts</code>, <code>admin/src/{main.tsx,app/routes.tsx,layouts/StaffLayout.tsx,lib/api/*}</code>, <code>admin/.github/workflows/ci.yml</code>, <code>admin/playwright.config.ts</code>, <code>admin/index.html</code>.</li>
+    <li>Planned (after approval): admin <code>src/lib/api/client.ts</code>, <code>src/i18n/en.ts</code>, <code>src/features/auth/*</code>, <code>src/pages/{enrol,accept-invitation,sign-in}/*</code>, <code>src/app/routes.tsx</code>, <code>src/layouts/StaffLayout.tsx</code>, <code>index.html</code>, <code>e2e/*</code>, <code>.github/workflows/ci.yml</code>, <code>package.json</code>; backend <code>scripts/e2e-staff-fixtures.ts</code> (if C2 is approved); docs.</li>
+  </ul>
+
+  <h2>Changes Made</h2>
+  <ul>
+    <li><code>handoff.md</code>: session 10 entry.</li>
+    <li>This report.</li>
+    <li>No application code, no dependency installed, no commits, nothing pushed.</li>
+  </ul>
+
+  <h2>Tests</h2>
+  <ul>
+    <li>Type check of the contract: regenerated types identical to both apps' files (byte comparison).</li>
+    <li>No test suites run in this session: no code changed. The last full results (session 9): backend 132, frontend 3, admin 3, E2E 9 + 9, <code>npm run check</code> exit 0 in all three.</li>
+  </ul>
+
+  <h2>Failed Attempts</h2>
+  <ul>
+    <li>The first type comparison reported a difference because the scratch file was formatted without the apps' Prettier configuration; repeated with <code>.prettierrc.json</code>: identical.</li>
+  </ul>
+
+  <h2>Known Issues</h2>
+  <ul>
+    <li>Emailed links stored in plain text in <code>pgboss.job</code> (session 9 finding; owner decision pending).</li>
+    <li>Flaky unit test "encrypts with AES-GCM and refuses tampering" (about 1 in 256).</li>
+    <li>Road-trip-admin <code>develop</code> commit 8a8c7f5 carries a Claude co-author trailer (owner decision pending; not on the default branch <code>main</code>).</li>
+    <li>Per-process rate limits until R1. WebKit locally, GitHub Actions and VoiceOver not verified. Dev database not migrated to 0006. Session 8 report missing.</li>
+  </ul>
+
+  <h2>Next Steps</h2>
+  <ol>
+    <li>Owner: answer C1–C7 and approve the S1.2 plan.</li>
+    <li>Owner (any time): review and commit S1.1 in Road-trip-web, and the regenerated types in Road-trip-front and Road-trip-admin; push backend first (C5).</li>
+    <li>Claude, after approval: implement S1.2 in the admin app (and the E2E fixture script if C2 is approved), run every check, write the session report. No commits.</li>
+  </ol>
+</main>
+</body>
+</html>
