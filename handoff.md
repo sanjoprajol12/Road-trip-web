@@ -3,20 +3,19 @@
 Last updated: 2026-11-29, session 18 (**S1.2b implemented and tested locally, uncommitted, waiting for the owner's review**).
 
 ## Current State (authoritative; everything below it is dated history)
-- **Repositories** (three separate repositories, all on `develop`, all clean and equal to `origin/develop` on 2026-11-29 after session 16's checks):
-  - backend Road-trip-web: **7f131cb** ("docs: clarify S1.2 security and deployment handoff", 21:55): session 16. Before it, **b5f88c4** (21:41): session 15; **212837b** (21:19): sessions 9–14.
-  - frontend Road-trip-front: **8d0925d** ("fixed", 21:18): regenerated API types. Clean.
-  - admin Road-trip-admin: **8146a21** ("fixed", 21:19): S1.2 screens, tests, CI. Clean.
-  - All three commits were made and pushed by the owner; none carries an attribution line.
-  - Note: session 16's edits were committed and pushed by the owner as 7f131cb.
-  - **Uncommitted now (sessions 17–18):** backend 12 modified + the session 17 and 18 reports; frontend 1 (`src/lib/api/schema.d.ts`, regenerated); admin 13 modified + 16 new. Exact list: session 18 report.
-- **Stages:** S1.1 (staff MFA first enrolment, backend) and S1.2 (admin enrolment, invitation, sign-in, sign-out, guards) are **implemented, hardened and pushed**; the one-time-link rate limit (30 per 10 minutes per IP) and encrypted email jobs (TD-28) are included. **S1.2b (forgot/reset, password change, time-limit warnings, permission navigation) is implemented and tested locally, uncommitted** (session 18, TD-29). **S1.3 has not started.**
+- **Repositories** (three separate repositories, all on `develop`, 2026-11-29 after session 19):
+  - backend Road-trip-web: **5800c5d** ("fixed database", 22:43): sessions 17–18 (S1.2b backend, docs, reports). Before it, **7f131cb** (21:55): session 16; **b5f88c4** (21:41): session 15; **212837b** (21:19): sessions 9–14.
+  - frontend Road-trip-front: **6413a02** ("fix design", 22:43): regenerated API types for S1.2b. Before it, 8d0925d.
+  - admin Road-trip-admin: **56a94a8** ("fixed design", 22:43): S1.2b screens, tests, E2E (28 files). Before it, 8146a21.
+  - **S1.2b (sessions 17–18) was committed and pushed by the owner** in those three commits; none carries an attribution line. Every commit on `origin/develop` in the three repositories was made and pushed by the owner.
+  - The backend also has this handoff correction as one local commit on top of 5800c5d (session 19, not pushed; the owner pushes it).
+- **Stages:** S1.1 (staff MFA first enrolment, backend) and S1.2 (admin enrolment, invitation, sign-in, sign-out, guards) are **implemented, hardened and pushed**; the one-time-link rate limit (30 per 10 minutes per IP) and encrypted email jobs (TD-28) are included. **S1.2b (forgot/reset, password change, time-limit warnings, permission navigation) is implemented, tested and pushed by the owner** (session 18, TD-29). **S1.3 has not started.**
 - **Accepted technical debt:** L3 (the email key rotates only with `MFA_ENCRYPTION_KEY`), L4 (plain email jobs that are not valid messages are not sealed). Both in TD-28 and ACCOUNT_AND_SESSION_POLICY §4.
 - **Security gates:** the staff MFA first-enrolment fix is in `develop` (owner's review of the pushed code is the remaining formality before real staff accounts); **shared rate-limit storage (R1) is not built: one API instance only.** No real staff account exists.
 - **Deployment:** nothing deployed. When it happens: migrations → worker → API → stop old API processes → check query (ACCOUNT_AND_SESSION_POLICY §4). Never roll the API back below 212837b once real staff exist.
-- **CI (verified in session 17 from the public Actions pages; the API was rate-limited):** latest runs all **completed successfully**: backend run 26 (7f131cb), 25 (b5f88c4), 24 (212837b); frontend run 5 (8d0925d, `check` + `e2e`); admin run 13 (8146a21, `check` + `e2e`, started after the backend push). Older failed runs exist only on superseded commits (frontend runs 1–3; admin runs 4–11). Job-level pages render with JavaScript, so per-job results were inferred from the run result (`e2e` needs `check`; any failed or skipped-by-failure job fails the run).
+- **CI (verified in session 19 from the public Actions pages; the API was rate-limited):** the S1.2b pushes all **completed successfully**: backend run 27 (5800c5d), frontend run 6 (6413a02, `check` + `e2e`), admin run 14 (56a94a8, `check` + `e2e`; its browser tests use the new reset fixture, so they ran against the new backend). Earlier: backend runs 24–26, frontend run 5, admin run 13, all successful. Older failed runs exist only on superseded commits (frontend runs 1–3; admin runs 4–11). Job-level pages render with JavaScript, so per-job results were inferred from the run result (`e2e` needs `check`; any failed or skipped-by-failure job fails the run).
 - **Open items:** WebKit not run locally; axe skipped in Firefox (Playwright crash); NVDA and VoiceOver not tested; dev database not migrated to 0006 (`npm run db:migrate`); admin `develop` commit 8a8c7f5 still has a Claude co-author trailer (owner decision); session 8 report missing.
-- **Next:** owner reviews S1.2b (session 18 report); push order backend → frontend → admin (admin CI needs the backend's `expiresAt` and fixture changes). Then S1.3, after approval.
+- **Next:** GitHub Actions pass in all three repositories for S1.2b; **S1.3 stays on hold until the owner approves it.**
 
 ## Session 18 (2026-11-29): S1.2b implementation
 - **Goal:** implement the approved S1.2b (E1–E6 and the owner's nine additional requirements); verify; no commits.
