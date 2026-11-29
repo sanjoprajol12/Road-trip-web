@@ -307,3 +307,11 @@ Changes TD-17 "Accessible primitives" (the table row naming Radix UI) for dialog
 - **Accepted technical debt (session 15):** L3, the email key rotates only with `MFA_ENCRYPTION_KEY` (a dedicated key later, same format); L4, plain jobs that are not valid emails are not sealed (direct database writes only). Neither needs an architectural change now.
 - **Deployment (session 16):** compatibility by version (`882b703` and earlier plain; `212837b` sealed, worker reads both; `b5f88c4` hardening), the migration-first order, rollback limits (never below S1.1 once real staff exist; worker only after the queue holds no sealed job), the plain-job check query and its remedies are in ACCOUNT_AND_SESSION_POLICY §4. No code change.
 
+## TD-29 S1.2b: session time limits, dialog, navigation (owner decisions E1–E6, 2026-11-29; review pending)
+
+- **E1, expiry from the server:** `expiresAt: { idle, absolute }` in the staff session state, computed by the server after the request's own sliding; the absolute end never moves. The portal compares it with the server's clock from the response `Date` header (whole seconds), so a wrong computer clock does not move the warning. No polling: the session is read when a page needs it or the person chooses "Stay signed in". Additive OpenAPI change only.
+- **Sign-out reason:** kept in a module value, not navigation state, because the route guard's own redirect can replace that state (seen in the browser tests).
+- **E2, native `<dialog>`:** `admin/src/components/Dialog.tsx` (`showModal`, focus back to the trigger, Esc only with `onCancel`). jsdom has no dialog API: component tests use a small stand-in; the browser tests check the real behaviour.
+- **E3:** `password/reset` uses `limit.tokenLink('staff-reset')`. **E4:** the E2E fixture script issues a reset token for its own fixture account (same safeguards). **E5:** `admin/src/features/nav` (items with an optional permission). **E6:** own-session list and "sign out everywhere" not built.
+- **No new dependency.**
+

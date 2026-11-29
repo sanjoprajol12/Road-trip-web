@@ -58,9 +58,21 @@ Status: **done**: implemented in session 11, committed and pushed by the owner i
 
 **Moved (owner, 2026-11-29):** forgot/reset, password change, the idle warning (B4) and permission-filtered navigation (B5) → **S1.2b**; native `<dialog>` (B7) → **S1.3**.
 
-## S1.2b Admin portal: own account (planned)
+## S1.2b Admin portal: own account, time limits, navigation
 
-- Forgot and reset password; change password; the idle warning before the 15-minute limit (after expiry the portal returns to sign-in and says why); navigation showing only what the staff member's permissions allow (the API still refuses on its own).
+Status (2026-11-29, session 18): **implemented and tested locally, uncommitted, waiting for the owner's review.** Owner decisions E1–E6 (session 17). Evidence: `admin/e2e/staff-account.spec.ts`, the admin component tests, `backend/tests/auth-staff.test.ts` (S1.2b blocks), session 18 report.
+
+| # | Criterion | Evidence |
+|---|---|---|
+| G1 | Forgot and reset journeys in Chromium, Firefox and mobile: the same answer for an existing and an unknown address; reset from the link; the old password refused, the new one plus the authenticator signs in; the link works once | "forgot password: …", "reset password: …"; `ForgotPasswordPage.test.tsx`, `ResetPasswordPage.test.tsx` |
+| G2 | **Reset link (B9):** removed from the address bar before the router starts; in memory only until accepted or refused; never in storage, the DOM, the console or any URL; only in the body of `POST /password/reset` | "reset password: …" leak checks; removing `/reset-password` from the link paths made it fail (checked, restored); StrictMode test |
+| G3 | Password change ends every other session and keeps this one (new CSRF token, read back from the server); a wrong current password shows on its field | "password change: …"; `AccountPage.test.tsx`; backend "slides the idle time … never moves the absolute time" (absolute kept across the change) |
+| G4 | **Time limits (E1):** the server gives `expiresAt` (`null` without a session; idle and absolute for pending, enrolment and full sessions; idle slides only for a full session; absolute never moves); the portal compares it with the server's clock (`Date` header), warns two minutes before the idle end and five before the absolute end, never asks the server on a timer, extends only through "Stay signed in", and at the end signs out on the server and explains why | backend "session expiry times (S1.2b, E1)" (4 tests); `IdleWarning.test.tsx` (4 tests, including a server clock 10 minutes ahead); E2E "session time limit: …" (Playwright clock) |
+| G5 | Navigation shows only items whose permission the person holds (administrators: all), marks the current page, and a page opened directly says which permission it needs; the API still decides (SA-6) | `nav.test.tsx`; E2E "password change: …" (items, `aria-current`) |
+| G6 | Native dialog (E2, B7): modal, named and described, focus to the first action and back to the trigger, Esc only where allowed; axe clean on every S1.2b screen and the dialog (Chromium, mobile); keyboard; no horizontal scroll at 360 px; every string in the catalogue | `Dialog.test.tsx`; E2E axe and `fits` calls; Esc and focus checks in the time-limit test |
+| G7 | **Reset limit (E3):** `password/reset` 30 per 10 minutes per IP with its own counter; a valid token refused with 429 stays unused and works later; forgot keeps 5 per 10 minutes per email + IP | backend "staff password reset limit (S1.2b, E3)" (2 tests) |
+
+**Not built (E6):** a list of your own staff sessions and "sign out everywhere"; planned with S1.3 or later.
 
 ## S1.3 Admin management screens and role editing (planned)
 

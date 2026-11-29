@@ -1336,3 +1336,192 @@ describe('one-time-link rate limit (staff set-up links and invitations)', () => 
     }
   });
 });
+
+// ---- S1.2b: session expiry in the session state (E1) and the staff reset limit (E3) ----
+
+describe('session expiry times (S1.2b, E1)', () => {
+  const expiresAt = (res: { body: { data: { expiresAt: { idle: string; absolute: string } | null } } }) =>
+    res.body.data.expiresAt;
+  const rowOf = async (staffId: string) =>
+    (await db.select().from(staffSessions).where(eq(staffSessions.staffAccountId, staffId)))[0]!;
+
+  it('is null without a session', async () => {
+    const res = await request(app).get('/api/v1/admin/auth/session').expect(200);
+    expect(expiresAt(res)).toBeNull();
+  });
+
+  it('reports the server times of a password-pending and an enrolment session (neither slides)', async () => {
+    const a = await newStaff(['moderator']);
+    await staffSignIn(a);
+    await db.delete(staffSessions).where(eq(staffSessions.staffAccountId, a.id));
+    const b = browser(app);
+    const login = b.keep(
+      await b.agent.post('/api/v1/admin/auth/login').send({ email: a.email, password: PASSWORD }).expect(200),
+    );
+    const pending = await rowOf(a.id);
+    expect(expiresAt(login)).toEqual({
+      idle: pending.idleExpiresAt.toISOString(),
+      absolute: pending.absoluteExpiresAt.toISOString(),
+    });
+    expect(pending.absoluteExpiresAt.getTime() - pending.createdAt.getTime()).toBeLessThanOrEqual(
+      10 * 60_000 + 1000,
+    );
+    await db
+      .update(staffSessions)
+      .set({ idleExpiresAt: sql`now() + interval '2 minutes'` })
+      .where(eq(staffSessions.id, pending.id));
+    const later = await b.get('/api/v1/admin/auth/session').expect(200);
+    expect(expiresAt(later)!.idle).toBe((await rowOf(a.id)).idleExpiresAt.toISOString()); // not slid
+
+    const e = await newStaff(['moderator']);
+    const start = await request(app)
+      .post('/api/v1/admin/auth/enrolment/start')
+      .send({ token: await enrolmentLink(e.email) })
+      .expect(200);
+    const enrol = await rowOf(e.id);
+    expect(expiresAt(start)).toEqual({
+      idle: enrol.idleExpiresAt.toISOString(),
+      absolute: enrol.absoluteExpiresAt.toISOString(),
+    });
+    expect(enrol.absoluteExpiresAt.getTime() - enrol.createdAt.getTime()).toBeLessThanOrEqual(
+      15 * 60_000 + 1000,
+    );
+  });
+
+  it('slides the idle time of a full session on use, and never moves the absolute time', async () => {
+    const a = await newStaff(['moderator']);
+    const b = await staffSignIn(a);
+    const first = expiresAt(await b.get('/api/v1/admin/auth/session').expect(200))!;
+    const row = await rowOf(a.id);
+    expect(first).toEqual({
+      idle: row.idleExpiresAt.toISOString(),
+      absolute: row.absoluteExpiresAt.toISOString(),
+    });
+    expect(Math.round((row.absoluteExpiresAt.getTime() - row.createdAt.getTime()) / 3_600_000)).toBe(8);
+
+    // Close to the idle end: the next request slides it to 15 minutes from now; absolute unchanged.
+    await db
+      .update(staffSessions)
+      .set({ idleExpiresAt: sql`now() + interval '1 minute'` })
+      .where(eq(staffSessions.id, row.id));
+    const before = Date.now();
+    const slid = expiresAt(await b.get('/api/v1/admin/auth/session').expect(200))!;
+    expect(Date.parse(slid.idle) - before).toBeGreaterThan(14 * 60_000);
+    expect(Date.parse(slid.idle) - before).toBeLessThanOrEqual(15 * 60_000 + 5000);
+    expect(slid.idle).toBe((await rowOf(a.id)).idleExpiresAt.toISOString());
+    expect(slid.absolute).toBe(first.absolute);
+
+    // Near the absolute end the idle time is capped by it.
+    await db
+      .update(staffSessions)
+      .set({
+        idleExpiresAt: sql`now() + interval '1 minute'`,
+        absoluteExpiresAt: sql`now() + interval '5 minutes'`,
+      })
+      .where(eq(staffSessions.id, row.id));
+    const capped = expiresAt(await b.get('/api/v1/admin/auth/session').expect(200))!;
+    expect(capped.idle).toBe(capped.absolute);
+
+    // A password change starts a new session id but keeps the same absolute end.
+    const fixedAbsolute = (await rowOf(a.id)).absoluteExpiresAt.toISOString();
+    b.keep(
+      await b
+        .put('/api/v1/admin/auth/password', { currentPassword: PASSWORD, newPassword: `${PASSWORD} changed` })
+        .expect(200),
+    );
+    expect(expiresAt(await b.get('/api/v1/admin/auth/session').expect(200))!.absolute).toBe(fixedAbsolute);
+  });
+
+  it('gives sign-in step two the times of its new full session', async () => {
+    const a = await newStaff(['moderator']);
+    await staffSignIn(a);
+    await db.delete(staffSessions).where(eq(staffSessions.staffAccountId, a.id));
+    const b = browser(app);
+    b.keep(
+      await b.agent.post('/api/v1/admin/auth/login').send({ email: a.email, password: PASSWORD }).expect(200),
+    );
+    const verified = b.keep(
+      await b
+        .post('/api/v1/admin/auth/mfa/verify', { code: await totpFor(db, a.id, secrets.get(a.id)!) })
+        .expect(200),
+    );
+    const full = (await db.select().from(staffSessions).where(eq(staffSessions.staffAccountId, a.id))).find(
+      (s) => s.mfaVerifiedAt,
+    )!;
+    expect(expiresAt(verified)).toEqual({
+      idle: full.idleExpiresAt.toISOString(),
+      absolute: full.absoluteExpiresAt.toISOString(),
+    });
+    expect(Math.round((full.absoluteExpiresAt.getTime() - full.createdAt.getTime()) / 3_600_000)).toBe(8);
+  });
+});
+
+describe('staff password reset limit (S1.2b, E3)', () => {
+  it('allows more than five resets from one IP and refuses the 31st, with its own counter', async () => {
+    const office = buildTestApp({ authLimits: DEFAULT_AUTH_LIMITS });
+    try {
+      for (let i = 0; i < 7; i++) {
+        const p = await newStaff(['moderator']);
+        const token = await issueToken(db, 'staff', p.id, 'password_reset');
+        await request(office.app)
+          .post('/api/v1/admin/auth/password/reset')
+          .send({ token, password: `${PASSWORD} reset ${i}` })
+          .expect(200);
+      }
+      const statuses: number[] = [];
+      for (let i = 0; i < 24; i++)
+        statuses.push(
+          (
+            await request(office.app)
+              .post('/api/v1/admin/auth/password/reset')
+              .send({ token: `not-a-real-token-${i}`, password: `${PASSWORD} x` })
+          ).status,
+        );
+      expect(statuses.slice(0, 23).every((s) => s === 400)).toBe(true);
+      const limited = await request(office.app)
+        .post('/api/v1/admin/auth/password/reset')
+        .send({ token: 'not-a-real-token-z', password: `${PASSWORD} x` })
+        .expect(429);
+      expect(limited.headers['ratelimit-policy']).toMatch(/q=30; w=600/);
+      expect(statuses[23]).toBe(429);
+      // Forgot keeps its own limit (email + IP) and the set-up link its own counter.
+      await request(office.app)
+        .post('/api/v1/admin/auth/password/forgot')
+        .send({ email: uniqueEmail('f') })
+        .expect(202);
+      await request(office.app)
+        .post('/api/v1/admin/auth/enrolment/start')
+        .send({ token: 'not-a-real-token-e' })
+        .expect(400);
+    } finally {
+      await office.database.pool.end();
+    }
+  });
+
+  it('never consumes a valid reset token refused with 429; it works once the window allows it', async () => {
+    const limited = buildTestApp({ authLimits: { ...DEFAULT_AUTH_LIMITS, tokenLink: 1 } });
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const p = await newStaff(['moderator']);
+      const token = await issueToken(db, 'staff', p.id, 'password_reset');
+      const reset = (t: string) =>
+        request(limited.app)
+          .post('/api/v1/admin/auth/password/reset')
+          .send({ token: t, password: `${PASSWORD} new` });
+      await reset('not-a-real-token-1').expect(400);
+      await reset(token).expect(429);
+      const [row] = await db
+        .select()
+        .from(staffTokens)
+        .where(eq(staffTokens.tokenHash, sha256(token)));
+      expect(row!.usedAt).toBeNull();
+      vi.setSystemTime(Date.now() + 10 * 60_000 + 1_000);
+      await reset(token).expect(200);
+      vi.setSystemTime(Date.now() + 10 * 60_000 + 1_000);
+      await reset(token).expect(400);
+    } finally {
+      vi.useRealTimers();
+      await limited.database.pool.end();
+    }
+  });
+});

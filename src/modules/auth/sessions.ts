@@ -71,6 +71,7 @@ export function clearSessionCookie(ctx: AppContext, res: Response, audience: Aud
 export interface NewSession {
   token: string;
   csrfToken: string;
+  idleExpiresAt: Date;
   absoluteExpiresAt: Date;
 }
 
@@ -105,7 +106,7 @@ export async function createSession(
       mfaVerifiedAt: opts.mfaVerified ? new Date(now) : null,
       purpose: opts.enrol ? 'enrol' : 'sign_in',
     });
-  return { token, csrfToken: csrfFor(token), absoluteExpiresAt: absolute };
+  return { token, csrfToken: csrfFor(token), idleExpiresAt: row.idleExpiresAt, absoluteExpiresAt: absolute };
 }
 
 /** Ends every session of an account, or every one except `keepId` ("sign out other devices"). */
@@ -186,14 +187,21 @@ export function sessionMiddleware(ctx: AppContext): RequestHandler {
         .innerJoin(users, eq(users.id, riderSessions.userId))
         .where(eq(riderSessions.id, id));
       if (!row || row.u.status === 'deactivated' || expired(row.s, now)) return endSession(row?.s.id);
-      await touch(riderSessions, row.s);
+      const riderIdle = await touch(riderSessions, row.s);
       req.identity = {
         kind: 'rider',
         userId: row.s.userId,
         emailVerified: row.u.emailVerifiedAt !== null,
         active: row.u.status === 'active',
       };
-      req.auth = authOf('rider', row.s.userId, row.s, token, true, 'sign_in');
+      req.auth = authOf(
+        'rider',
+        row.s.userId,
+        { ...row.s, idleExpiresAt: riderIdle },
+        token,
+        true,
+        'sign_in',
+      );
     } else {
       const [row] = await db
         .select({ s: staffSessions, status: staffAccounts.status })
@@ -201,14 +209,14 @@ export function sessionMiddleware(ctx: AppContext): RequestHandler {
         .innerJoin(staffAccounts, eq(staffAccounts.id, staffSessions.staffAccountId))
         .where(eq(staffSessions.id, id));
       if (!row || row.status !== 'active' || expired(row.s, now)) return endSession(row?.s.id);
-      await touch(staffSessions, row.s);
+      const staffIdle = await touch(staffSessions, row.s);
       const mfaVerified = row.s.mfaVerifiedAt !== null;
       const { isAdmin, permissions } = await staffPermissions(db, row.s.staffAccountId);
       req.identity = { kind: 'staff', staffId: row.s.staffAccountId, isAdmin, permissions, mfaVerified };
       req.auth = authOf(
         'staff',
         row.s.staffAccountId,
-        row.s,
+        { ...row.s, idleExpiresAt: staffIdle },
         token,
         mfaVerified,
         row.s.purpose === 'enrol' ? 'enrol' : 'sign_in',
@@ -221,19 +229,22 @@ export function sessionMiddleware(ctx: AppContext): RequestHandler {
       clearSessionCookie(ctx, res, audience);
       next();
     }
-    // Slide the idle expiry, at most once a minute, never past the absolute expiry.
+    // Slide the idle expiry, at most once a minute, never past the absolute expiry (which never moves).
+    // Returns the idle expiry in force after this request.
     async function touch(
       table: typeof riderSessions | typeof staffSessions,
       s: { id: string; idleExpiresAt: Date; absoluteExpiresAt: Date },
-    ) {
-      if (s.idleExpiresAt.getTime() - now > policy.idleMs - MIN) return;
+    ): Promise<Date> {
+      if (s.idleExpiresAt.getTime() - now > policy.idleMs - MIN) return s.idleExpiresAt;
       const idle = new Date(Math.min(now + policy.idleMs, s.absoluteExpiresAt.getTime()));
-      // A session still waiting for MFA does not slide.
-      if (audience === 'staff' && !(s as { mfaVerifiedAt?: Date | null }).mfaVerifiedAt) return;
+      // A session still waiting for MFA (or an enrolment session) does not slide.
+      if (audience === 'staff' && !(s as { mfaVerifiedAt?: Date | null }).mfaVerifiedAt)
+        return s.idleExpiresAt;
       await db
         .update(table)
         .set({ idleExpiresAt: idle, lastSeenAt: new Date(now) })
         .where(eq(table.id, s.id));
+      return idle;
     }
   };
 }
@@ -244,7 +255,7 @@ const expired = (s: { idleExpiresAt: Date; absoluteExpiresAt: Date }, now: numbe
 function authOf(
   audience: Audience,
   accountId: string,
-  s: { id: string; absoluteExpiresAt: Date; confirmedAt: Date | null },
+  s: { id: string; idleExpiresAt: Date; absoluteExpiresAt: Date; confirmedAt: Date | null },
   token: string,
   mfaVerified: boolean,
   purpose: 'sign_in' | 'enrol',
@@ -254,6 +265,7 @@ function authOf(
     accountId,
     sessionId: s.id,
     csrfToken: csrfFor(token),
+    idleExpiresAt: s.idleExpiresAt,
     absoluteExpiresAt: s.absoluteExpiresAt,
     confirmedAt: s.confirmedAt,
     mfaVerified,

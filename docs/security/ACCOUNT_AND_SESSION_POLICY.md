@@ -15,6 +15,8 @@ Status: **in force** from S1 (2026-11-29). Decided by the owner in Q-27 (passwor
 
 ## 2. Sessions
 
+**Expiry in the session state (S1.2b, E1).** `GET /admin/auth/session` (and the staff sign-in, verify, enrolment-start and invitation-acceptance responses) include `expiresAt: { idle, absolute }`, computed by the server: `null` without a session; for a password-pending or an enrolment session, its short limits (neither slides); for a full session, the idle end after this request's own sliding (a request slides it at most once a minute) and the absolute end, which never moves (a password change keeps it). The staff portal compares these with the server's clock (the response `Date` header), warns two minutes before the idle end and five minutes before the absolute end, never calls the API on a timer, extends only when the person chooses "Stay signed in", and signs out on the server at the end.
+
 |  | Rider | Staff |
 |---|---|---|
 | Cookie | `mrn_session`, `Path=/` | `mrn_staff_session`, `Path=/api/v1/admin` |
@@ -151,7 +153,8 @@ Proved by `tests/jobs.test.ts` (ciphertext only in the table; wrong key, altered
 |---|---|---|
 | rider and staff sign-in | 5 per minute | email + IP |
 | rider sign-up | 5 per hour | IP |
-| forgot password, reset | 5 per 10 minutes | email + IP (IP alone for reset, whose body has no email) |
+| forgot password | 5 per 10 minutes | email + IP |
+| staff password reset (`password/reset`) | **30 per 10 minutes**, its own counter (owner, 2026-11-29, E3: the body has no email, so the recovery key collapsed to the IP) | IP |
 | staff set-up link (`enrolment/start`), invitation acceptance | **30 per 10 minutes, each endpoint its own counter** (owner, 2026-11-29: several people behind one office IP must be able to enrol; the 256-bit single-use tokens make guessing pointless) | IP |
 | MFA codes, password confirmation, password change, confirmation resend | 5 per minute | session |
 | everything under `/api` | `RATE_LIMIT_PER_MINUTE` (120) | IP |

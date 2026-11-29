@@ -1,20 +1,36 @@
 # Development Handoff
 
-Last updated: 2026-11-29, session 16 (documentation and working-tree pass; no application code changed).
+Last updated: 2026-11-29, session 18 (**S1.2b implemented and tested locally, uncommitted, waiting for the owner's review**).
 
 ## Current State (authoritative; everything below it is dated history)
 - **Repositories** (three separate repositories, all on `develop`, all clean and equal to `origin/develop` on 2026-11-29 after session 16's checks):
-  - backend Road-trip-web: **b5f88c4** ("fixed", 21:41): session 15. Before it, **212837b** ("fixed", 21:19): sessions 9–14.
+  - backend Road-trip-web: **7f131cb** ("docs: clarify S1.2 security and deployment handoff", 21:55): session 16. Before it, **b5f88c4** (21:41): session 15; **212837b** (21:19): sessions 9–14.
   - frontend Road-trip-front: **8d0925d** ("fixed", 21:18): regenerated API types. Clean.
   - admin Road-trip-admin: **8146a21** ("fixed", 21:19): S1.2 screens, tests, CI. Clean.
   - All three commits were made and pushed by the owner; none carries an attribution line.
-  - Note: session 16's brief expected session 15 to be uncommitted; it had already been committed and pushed as b5f88c4. Session 16's own edits (this file, three docs, its report) are the only uncommitted changes.
-- **Stages:** S1.1 (staff MFA first enrolment, backend) and S1.2 (admin enrolment, invitation, sign-in, sign-out, guards) are **implemented, hardened and pushed**; the one-time-link rate limit (30 per 10 minutes per IP) and encrypted email jobs (TD-28) are included. **S1.2b and S1.3 have not started.**
+  - Note: session 16's edits were committed and pushed by the owner as 7f131cb.
+  - **Uncommitted now (sessions 17–18):** backend 12 modified + the session 17 and 18 reports; frontend 1 (`src/lib/api/schema.d.ts`, regenerated); admin 13 modified + 16 new. Exact list: session 18 report.
+- **Stages:** S1.1 (staff MFA first enrolment, backend) and S1.2 (admin enrolment, invitation, sign-in, sign-out, guards) are **implemented, hardened and pushed**; the one-time-link rate limit (30 per 10 minutes per IP) and encrypted email jobs (TD-28) are included. **S1.2b (forgot/reset, password change, time-limit warnings, permission navigation) is implemented and tested locally, uncommitted** (session 18, TD-29). **S1.3 has not started.**
 - **Accepted technical debt:** L3 (the email key rotates only with `MFA_ENCRYPTION_KEY`), L4 (plain email jobs that are not valid messages are not sealed). Both in TD-28 and ACCOUNT_AND_SESSION_POLICY §4.
 - **Security gates:** the staff MFA first-enrolment fix is in `develop` (owner's review of the pushed code is the remaining formality before real staff accounts); **shared rate-limit storage (R1) is not built: one API instance only.** No real staff account exists.
 - **Deployment:** nothing deployed. When it happens: migrations → worker → API → stop old API processes → check query (ACCOUNT_AND_SESSION_POLICY §4). Never roll the API back below 212837b once real staff exist.
-- **Open items:** GitHub Actions results of the three pushes not observed (no `gh`; unauthenticated API rate-limited); WebKit not run locally; axe skipped in Firefox (Playwright crash); NVDA and VoiceOver not tested; dev database not migrated to 0006 (`npm run db:migrate`); admin `develop` commit 8a8c7f5 still has a Claude co-author trailer (owner decision); session 8 report missing.
-- **Next:** owner checks CI; then S1.2b (forgot/reset, password change, idle warning, permission navigation), after approval.
+- **CI (verified in session 17 from the public Actions pages; the API was rate-limited):** latest runs all **completed successfully**: backend run 26 (7f131cb), 25 (b5f88c4), 24 (212837b); frontend run 5 (8d0925d, `check` + `e2e`); admin run 13 (8146a21, `check` + `e2e`, started after the backend push). Older failed runs exist only on superseded commits (frontend runs 1–3; admin runs 4–11). Job-level pages render with JavaScript, so per-job results were inferred from the run result (`e2e` needs `check`; any failed or skipped-by-failure job fails the run).
+- **Open items:** WebKit not run locally; axe skipped in Firefox (Playwright crash); NVDA and VoiceOver not tested; dev database not migrated to 0006 (`npm run db:migrate`); admin `develop` commit 8a8c7f5 still has a Claude co-author trailer (owner decision); session 8 report missing.
+- **Next:** owner reviews S1.2b (session 18 report); push order backend → frontend → admin (admin CI needs the backend's `expiresAt` and fixture changes). Then S1.3, after approval.
+
+## Session 18 (2026-11-29): S1.2b implementation
+- **Goal:** implement the approved S1.2b (E1–E6 and the owner's nine additional requirements); verify; no commits.
+- **Backend:** `expiresAt` in every staff session response (`sessions.ts` returns the idle end after the request's own sliding; `staff-auth.routes.ts`); `password/reset` on `tokenLink('staff-reset')`; the fixture script adds a `reset` account (enrolled, with a 30-minute reset token) and a `changer` account; `openapi.json` (additive: `StaffSessionExpiry`, `StaffSessionState.data.expiresAt`). Tests +6.
+- **Admin:** native `Dialog`; `IdleWarning` (server times + server clock from the `Date` header; warnings 2 min before idle, 5 min before absolute; no timer requests; "Stay signed in" is the only extension; sign-out on the server at the end); pages `/forgot-password`, `/reset-password` (B9), `/account`; permission-filtered `StaffNav` and `RequirePermission`; sign-in link and sign-out explanation; tests +18 component, +4 E2E per browser.
+- **Results:** backend 152, frontend 3, admin 45 tests; `npm run check` exit 0 in all three; contract additive only and stable; types identical; admin E2E 39/39, frontend 9/9 (Chromium, Firefox, mobile). Breakage check: removing `/reset-password` from the link paths failed the reset E2E.
+- **Fixed during the session:** the sign-out reason was lost when the route guard's redirect replaced the navigation state (moved to a module value); a test helper's whole-second `Date` header (fake clock pinned to a whole second).
+- **Not verified:** WebKit locally; CI (nothing pushed); NVDA/VoiceOver; the absolute-end warning only in component tests (an 8-hour session cannot be fast-forwarded against a real-time server); the permission refusal screen only in component tests (no permissioned page exists yet).
+
+## Session 17 (2026-11-29): CI verification and S1.2b plan
+- **Goal:** confirm GitHub Actions on all three repositories; prepare the S1.2b plan only.
+- **CI:** see Current State. No failed run on any current head; historical failures only on superseded commits.
+- **S1.2b plan:** `reports/sessions/2026-11-29-session-17-s1-2b-plan.html`. Decisions for the owner: E1 session expiry times in the staff session state (additive OpenAPI change), E2 native `<dialog>` for the idle warning (pulls B7 forward for this one dialog), E3 staff reset uses the one-time-link limit (its body has no email, same per-IP issue as session 12), E4 the E2E fixture script also issues a reset token, E5 navigation mechanism with today's items only, E6 own-sessions list and "sign out everywhere" stay out.
+- **No code changed.** Only this file and the report.
 
 ## Session 16 (2026-11-29): documentation and working-tree pass
 - **Goal:** make this file's current state authoritative, clarify the deployment instructions, confirm the working trees, check the session 15 report. No application code.

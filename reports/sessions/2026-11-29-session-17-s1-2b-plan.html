@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Session 17: S1.2b Plan</title>
+<style>
+  :root { --page:#ffffff; --surface:#f5f6f7; --line:#e1e4e8; --ink:#16181b; --muted:#575c63; --success:#2f6b3d; --warning:#8a5a00; --danger:#b42318; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--page); color:var(--ink); font:16px/1.55 system-ui, sans-serif; }
+  main { max-width:56rem; margin:0 auto; padding:32px 16px 64px; }
+  h1 { font-size:2rem; line-height:1.15; margin:0 0 4px; }
+  h2 { font-size:1.25rem; margin:40px 0 12px; padding-top:16px; border-top:1px solid var(--line); }
+  h3 { font-size:1.0625rem; margin:24px 0 8px; }
+  .meta { color:var(--muted); margin:0 0 24px; }
+  table { width:100%; border-collapse:collapse; font-size:.9375rem; }
+  th, td { text-align:left; vertical-align:top; padding:8px 12px; border-bottom:1px solid var(--line); }
+  th { font-size:.75rem; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); background:var(--surface); }
+  code { font-size:.875em; overflow-wrap:anywhere; }
+  .ok { color:var(--success); font-weight:600; }
+  .warn { color:var(--warning); font-weight:600; }
+  .bad { color:var(--danger); font-weight:600; }
+  ul, ol { padding-left:20px; }
+  @media (max-width: 640px) { table, thead, tbody, tr, th, td { display:block; } thead { display:none; } td { border:0; padding:4px 12px; } tr { border-bottom:1px solid var(--line); padding:8px 0; } }
+  .tag { display:inline-block; font-size:.75rem; font-weight:600; padding:1px 6px; border:1px solid var(--line); border-radius:2px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Session 17: S1.2b Plan</h1>
+  <p class="meta">My Ride Nepal (Node rebuild) · <time datetime="2026-11-29">29 November 2026</time> · GitHub Actions verified · S1.2b plan presented, waiting for the owner's approval · no code changed</p>
+
+  <h2>Goal</h2>
+  <p>Confirm GitHub Actions passed in all three repositories, and prepare the S1.2b implementation plan (staff forgot and reset password, password change, the idle warning, permission-filtered navigation) for review before any code.</p>
+
+  <h2>Current State</h2>
+  <table>
+    <thead><tr><th>Repository</th><th>HEAD = origin/develop</th><th>Latest CI run</th></tr></thead>
+    <tbody>
+      <tr><td>backend (Road-trip-web)</td><td>7f131cb (session 16 docs), clean</td><td class="ok">run 26 (7f131cb), 25 (b5f88c4), 24 (212837b): completed successfully</td></tr>
+      <tr><td>frontend (Road-trip-front)</td><td>8d0925d, clean</td><td class="ok">run 5 (8d0925d): completed successfully (jobs <code>check</code>, <code>e2e</code>)</td></tr>
+      <tr><td>admin (Road-trip-admin)</td><td>8146a21, clean</td><td class="ok">run 13 (8146a21): completed successfully (jobs <code>check</code>, <code>e2e</code>; started after the backend push, so the browser tests ran against the S1.1 backend)</td></tr>
+    </tbody>
+  </table>
+  <p><b>Failed workflows:</b> none on any current head. Older failures exist only on superseded commits: frontend runs 1–3 (9128ed1, 95a9217 and earlier: the missing API client fixed in 04d4830) and admin runs 4–11 (Laravel-era and pre-fix commits).</p>
+  <p><b>How this was verified:</b> the GitHub REST API refused unauthenticated requests from this network (rate limit) and there is no <code>gh</code>, so the public <code>/actions</code> pages were read and each run paired with its commit. Job pages render with JavaScript, so per-job results are inferred from the run result: <code>e2e</code> needs <code>check</code>, and a failed job, or one skipped because <code>check</code> failed, makes the run fail.</p>
+
+  <h2>S1.2b scope (approved in session 11, C1)</h2>
+  <p>Admin app only: forgot password, reset password from the emailed link, change your own password, a warning before the session times out, and navigation filtered by permissions. Not in scope: S1.3 management screens, a list of your own sessions or "sign out everywhere" (E6), rider screens.</p>
+
+  <h2>What already exists (inspected)</h2>
+  <ul>
+    <li>API: <code>POST /admin/auth/password/forgot</code> (202, same answer for any email, limit 5 per 10 minutes per email + IP), <code>POST /admin/auth/password/reset</code> (30-minute single-use token, ends every session, MFA kept; limit <code>recovery</code> keyed by IP alone, because the body has no email), <code>PUT /admin/auth/password</code> (current + new password, MFA-verified session, ends other sessions, returns a new CSRF token, sends a "password changed" email).</li>
+    <li>Reset links: <code>ADMIN_URL/reset-password#token=…</code>, from forgot and from an administrator's reset (P6).</li>
+    <li>Session: idle 15 minutes (sliding, refreshed by a request at most once a minute), absolute 8 hours; <code>GET /admin/auth/session</code> returns staff, MFA step, CSRF token and permissions, <b>but no expiry times</b>.</li>
+    <li>Admin app: <code>link-token.ts</code> handles <code>/enrol</code> and <code>/accept-invitation</code>; components Button, Field, ErrorSummary, StatusPanel; English catalogue; the staff layout with sign-out; no dialog component yet.</li>
+  </ul>
+
+  <h2>Decisions for the owner</h2>
+  <table>
+    <thead><tr><th>#</th><th>Question</th><th>Recommendation</th></tr></thead>
+    <tbody>
+      <tr><td>E1</td><td>The idle warning needs to know when the session ends. The idle end can be estimated in the browser, but the <b>8-hour absolute end</b> cannot. WCAG 2.2.1 asks for a warning before a time limit ends the session</td><td><b>Additive OpenAPI change:</b> <code>expiresAt: {{ idle, absolute }}</code> (ISO times, or null for guests) in <code>GET /admin/auth/session</code>. Nothing removed or renamed; both apps' types regenerated (frontend: types only). Alternative without a contract change: a browser-only idle timer, and the absolute end handled after the fact (sign-in page says why)</td></tr>
+      <tr><td>E2</td><td>The warning is a modal; native <code>&lt;dialog&gt;</code> (D2) was moved to S1.3 (C7)</td><td>Build the Dialog component now for this one dialog, with the B7 checks (focus in, Esc, focus returns, inert background, names); S1.3 reuses it</td></tr>
+      <tr><td>E3</td><td><code>/admin/auth/password/reset</code> limits 5 per 10 minutes per IP (no email in the body): the session 12 problem again for an office</td><td>Use the one-time-link limit (30 per 10 minutes per IP, its own counter), with a test; a small backend behaviour change</td></tr>
+      <tr><td>E4</td><td>E2E needs a reset link; CI runs no mail worker</td><td>The E2E-only fixture script also issues a 30-minute reset token per browser project (same rules: <code>myridenepal_e2e</code> only, mode 0600, outside the repositories, deleted after)</td></tr>
+      <tr><td>E5</td><td>The S1.3 screens do not exist yet, so there is little to filter</td><td>Build the mechanism now (items with a required permission, administrators see all, a "You need <i>X</i>" state for a direct address) with today's items: Overview and Your account. S1.3 adds its items</td></tr>
+      <tr><td>E6</td><td>A list of your own staff sessions and "sign out everywhere" (named in SA-8) are not in the approved S1.2b list</td><td>Leave them out of S1.2b; plan them with S1.3 or later</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Planned changes</h2>
+  <h3>Admin app</h3>
+  <ul>
+    <li><b>/forgot-password</b> (linked from sign-in): email, then always "If an active staff account uses this address, a link is on its way (valid 30 minutes)"; 429 message.</li>
+    <li><b>/reset-password#token=…</b>: added to <code>link-token.ts</code> (B9 rules: fragment removed before the router, token in memory until accepted or refused); new password with the same validation and field errors as the invitation (12–128, breached refused by the API); success: "Password changed. Sign in again; your authenticator stays the same" (and, for an account never enrolled, "ask an administrator for a set-up link"); expired or used link state.</li>
+    <li><b>/account</b> (Your account): change password (current and new); a wrong current password on its field; success updates the CSRF token and says other devices were signed out.</li>
+    <li><b>Idle warning</b> (in the staff layout): the last successful API request is the activity mark (the same rule the server uses). Two minutes before the idle end, a native dialog with the time left ("Stay signed in" makes a request that slides the session; "Sign out"); at the end, sign out on the server and show the sign-in page with the reason. With E1: also a warning five minutes before the 8-hour end (it cannot be extended). Screen-reader updates no more often than every 30 seconds; no motion under reduced motion.</li>
+    <li><b>Navigation:</b> a list of items, each with an optional permission; shown when the staff member holds it (administrators: all); <code>aria-current</code>; a "You need <i>X</i>" panel for a direct address. Navigation only: the API keeps refusing on its own (SA-6).</li>
+    <li>New: <code>components/Dialog.tsx</code>, pages <code>forgot-password</code>, <code>reset-password</code>, <code>account</code>, <code>features/auth/IdleWarning.tsx</code>, <code>features/nav</code>; changed: routes, staff layout, link-token, client (activity mark), catalogue, sign-in page (link), E2E spec, README.</li>
+  </ul>
+  <h3>Backend (only if E1, E3, E4 are approved)</h3>
+  <ul>
+    <li>E1: <code>staff-auth.routes.ts</code> session state adds the two times; <code>openapi.json</code> regenerated; tests for a guest, a pending, an enrolment and a full session.</li>
+    <li>E3: <code>password/reset</code> uses <code>limit.tokenLink('staff-reset')</code>; tests as in session 12 (more than five from one IP, the 31st refused, a refused valid token stays unused).</li>
+    <li>E4: <code>scripts/e2e-staff-fixtures.ts</code> issues a reset token for the enrolled fixture account.</li>
+  </ul>
+
+  <h2>Tests planned</h2>
+  <ul>
+    <li><b>Component:</b> forgot (validation, generic answer), reset (states, field errors, token never in the DOM, StrictMode), account (wrong current password, breached, success updates CSRF), idle warning (fake timers: warning at 13 minutes, Stay signed in, expiry signs out), Dialog (focus in, Esc, focus returns, names), navigation (filtering, administrators, direct address).</li>
+    <li><b>Backend (with E1/E3/E4):</b> expiry fields for each session kind; the reset limit; the fixture script refusals.</li>
+    <li><b>E2E (Chromium, Firefox, mobile):</b> forgot gives the generic answer; reset from a fixture token, then sign in with the new password and the authenticator, the old password refused, the link refused when reused, B9 leak checks; password change ends a second browser's session; the idle warning with Playwright's clock (warning, stay signed in, sign out at the end); navigation shows only permitted items; axe, keyboard, 360 px.</li>
+    <li>Existing checks in all three repositories, the OpenAPI drift check, production builds.</li>
+  </ul>
+
+  <h2>Acceptance (to be written into the S1 criteria after approval)</h2>
+  <p>G1 forgot and reset journeys in three browsers; G2 reset token never in the URL, storage, DOM, logs or any request but the reset call; G3 password change ends other sessions and keeps this one with a new CSRF token; G4 a warning at least two minutes before the idle end, extendable, and an explained sign-out at the end (with E1 also before the absolute end); G5 navigation shows only permitted items, a direct address shows the permission needed, the API still refuses; G6 axe clean, keyboard-only, 360 px, every string in the catalogue.</p>
+
+  <h2>Active Files</h2>
+  <ul><li>Changed in this session: <code>handoff.md</code>, this report. No code, test or configuration.</li></ul>
+
+  <h2>Changes Made</h2>
+  <ul><li>CI status recorded; the plan above. Nothing committed or pushed.</li></ul>
+
+  <h2>Tests</h2>
+  <ul><li>None run: no code changed. CI results above come from GitHub's public pages.</li></ul>
+
+  <h2>Failed Attempts</h2>
+  <ul><li>The GitHub API was rate-limited for this network (twice); the public Actions pages were used instead. A first loop in zsh did not split its arguments; repeated in bash.</li></ul>
+
+  <h2>Known Issues</h2>
+  <ul>
+    <li>Per-job CI results inferred from the run result (pages render with JavaScript). WebKit runs only in CI.</li>
+    <li>One API instance until R1; dev database not migrated to 0006; axe skipped in Firefox; NVDA and VoiceOver untested; admin commit 8a8c7f5 has a Claude co-author trailer; session 8 report missing.</li>
+  </ul>
+
+  <h2>Next Steps</h2>
+  <ol>
+    <li>Owner: approve the plan and decide E1–E6.</li>
+    <li>Then implement S1.2b, verify, report; no commits.</li>
+  </ol>
+</main>
+</body>
+</html>

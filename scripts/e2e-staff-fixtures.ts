@@ -5,7 +5,8 @@
 // Refuses every database except myridenepal_e2e. Writes one JSON file, mode 0600, that must not exist
 // yet and must be outside any git repository. Prints only the path and counts, never a secret. The file
 // holds 15-minute set-up links, an invitation token, a TOTP secret and recovery codes for throwaway
-// accounts on the E2E database; the browser-test teardown deletes it. Never upload it or commit it.
+// accounts on the E2E database, and (S1.2b) a 30-minute password reset token; the browser-test teardown
+// deletes it. Never upload it or commit it.
 import { existsSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -28,6 +29,7 @@ import {
   randomToken,
   sha256,
 } from '../src/modules/auth/crypto.js';
+import { issueToken } from '../src/modules/auth/support.js';
 
 const { values } = parseArgs({ options: { out: { type: 'string' }, sets: { type: 'string' } } });
 const env = loadEnv();
@@ -59,6 +61,24 @@ try {
       env.IP_HMAC_SECRET,
     );
 
+  /** Enrols a fixture account directly (test data only): a TOTP secret and 10 recovery codes. */
+  async function enrolDirectly(staffId: string) {
+    const secret = newTotpSecret();
+    const recoveryCodes = newRecoveryCodes();
+    await db.transaction(async (tx) => {
+      await tx
+        .update(staffAccounts)
+        .set({ mfaSecretEnc: encrypt(secret, env.MFA_ENCRYPTION_KEY), mfaEnrolledAt: sql`now()` })
+        .where(eq(staffAccounts.id, staffId));
+      await tx
+        .insert(staffRecoveryCodes)
+        .values(
+          recoveryCodes.map((c) => ({ staffAccountId: staffId, codeHash: sha256(normaliseRecoveryCode(c)) })),
+        );
+    });
+    return { secret, recoveryCodes };
+  }
+
   const fixtures: Record<string, unknown> = {};
   for (const set of sets) {
     // Never enrolled, with a set-up link.
@@ -68,20 +88,14 @@ try {
     const pending = await create(set, 'pending');
     // Enrolled directly (test data only), for password + code and recovery-code sign-in.
     const enrolled = await create(set, 'enrolled');
-    const secret = newTotpSecret();
-    const recoveryCodes = newRecoveryCodes();
-    await db.transaction(async (tx) => {
-      await tx
-        .update(staffAccounts)
-        .set({ mfaSecretEnc: encrypt(secret, env.MFA_ENCRYPTION_KEY), mfaEnrolledAt: sql`now()` })
-        .where(eq(staffAccounts.id, enrolled.id));
-      await tx.insert(staffRecoveryCodes).values(
-        recoveryCodes.map((c) => ({
-          staffAccountId: enrolled.id,
-          codeHash: sha256(normaliseRecoveryCode(c)),
-        })),
-      );
-    });
+    const { secret, recoveryCodes } = await enrolDirectly(enrolled.id);
+    // Enrolled, with a 30-minute password reset token (S1.2b): its password changes during the run.
+    const resettable = await create(set, 'reset');
+    const resettableMfa = await enrolDirectly(resettable.id);
+    const resetToken = await issueToken(db, 'staff', resettable.id, 'password_reset');
+    // Enrolled, for the password change journey (its password changes during the run).
+    const changer = await create(set, 'changer');
+    const changerMfa = await enrolDirectly(changer.id);
     // An open invitation (72 h), sent by the enrolled account.
     const invitationToken = randomToken();
     const [inv] = await db
@@ -102,6 +116,8 @@ try {
       pending: { email: pending.email },
       enrolled: { email: enrolled.email, name: enrolled.name, secret, recoveryCodes },
       invitation: { email: inv!.email, token: invitationToken },
+      reset: { email: resettable.email, name: resettable.name, token: resetToken, ...resettableMfa },
+      changer: { email: changer.email, name: changer.name, ...changerMfa },
     };
   }
   writeFileSync(out, JSON.stringify({ createdAt: new Date().toISOString(), sets: fixtures }), {

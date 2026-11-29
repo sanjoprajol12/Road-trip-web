@@ -11,6 +11,7 @@ declare global {
         accountId: string;
         sessionId: string;
         csrfToken: string;
+        idleExpiresAt: Date;
         absoluteExpiresAt: Date;
         confirmedAt: Date | null;
         mfaVerified: boolean;

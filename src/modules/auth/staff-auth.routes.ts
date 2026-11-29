@@ -31,6 +31,7 @@ import { burnPasswordCheck, hashPassword, passwordInput, verifyPassword } from '
 import {
   clearSessionCookie,
   createSession,
+  type NewSession,
   deleteSession,
   revokeSessions,
   rotateSession,
@@ -69,9 +70,20 @@ const staffSession = z
       staff: staffSelf.nullable(),
       mfa: mfaState.nullable(),
       csrfToken: z.string().nullable(),
+      // When this session ends unless used again (idle, sliding on requests) and at the latest (absolute,
+      // never extended). Computed by the server; null without a session.
+      expiresAt: z
+        .object({ idle: z.iso.datetime(), absolute: z.iso.datetime() })
+        .nullable()
+        .meta({ id: 'StaffSessionExpiry' }),
     }),
   })
   .meta({ id: 'StaffSessionState' });
+
+const expiryOf = (s: { idleExpiresAt: Date; absoluteExpiresAt: Date }) => ({
+  idle: s.idleExpiresAt.toISOString(),
+  absolute: s.absoluteExpiresAt.toISOString(),
+});
 const done = z.object({ data: z.object({ status: z.literal('ok') }) });
 const accepted = z.object({ data: z.object({ status: z.literal('check_email') }) });
 const mfaSetup = z
@@ -92,12 +104,16 @@ export function registerStaffAuth(api: ApiRegistry, ctx: AppContext) {
   const recoveryLimit = limit.recovery('staff');
   const enrolLimit = limit.tokenLink('staff-enrol');
   const inviteLimit = limit.tokenLink('staff-invite');
+  // The reset body has no email either, so the recovery key would collapse to the IP: its own link limit.
+  const resetLimit = limit.tokenLink('staff-reset');
   const link = (path: string, token: string) => `${ctx.adminUrl}${path}#token=${encodeURIComponent(token)}`;
   const account = async (id: string) =>
     (await db.select().from(staffAccounts).where(eq(staffAccounts.id, id)))[0]!;
 
-  async function state(req: Request, csrfToken?: string) {
-    if (req.identity.kind !== 'staff') return { data: { staff: null, mfa: null, csrfToken: null } };
+  /** The session state; `next` is a session created by this request (it replaces the one in `req.auth`). */
+  async function state(req: Request, next?: NewSession) {
+    if (req.identity.kind !== 'staff')
+      return { data: { staff: null, mfa: null, csrfToken: null, expiresAt: null } };
     const a = await account(req.identity.staffId);
     const mfa = req.identity.mfaVerified ? 'verified' : a.mfaEnrolledAt ? 'verify' : 'enroll';
     return {
@@ -113,7 +129,8 @@ export function registerStaffAuth(api: ApiRegistry, ctx: AppContext) {
             : [],
         },
         mfa: mfa as z.infer<typeof mfaState>,
-        csrfToken: csrfToken ?? req.auth!.csrfToken,
+        csrfToken: next?.csrfToken ?? req.auth!.csrfToken,
+        expiresAt: expiryOf(next ?? req.auth!),
       },
     };
   }
@@ -193,6 +210,7 @@ export function registerStaffAuth(api: ApiRegistry, ctx: AppContext) {
           staff: { ...a, isAdmin: false, permissions: [] },
           mfa: 'verify' as const,
           csrfToken: s.csrfToken,
+          expiresAt: expiryOf(s),
         },
       };
     },
@@ -324,7 +342,7 @@ export function registerStaffAuth(api: ApiRegistry, ctx: AppContext) {
         throw invalidCode();
       }
       req.identity = { ...req.identity, mfaVerified: true } as typeof req.identity;
-      return state(req, s.csrfToken);
+      return state(req, s);
     },
   });
 
@@ -431,7 +449,7 @@ export function registerStaffAuth(api: ApiRegistry, ctx: AppContext) {
     access: 'public',
     tag: 'Staff auth',
     summary: 'Choose a new staff password with a reset token (single use, 30 minutes). Every session ends',
-    before: [recoveryLimit],
+    before: [resetLimit],
     body: z.object({ token: z.string().min(10).max(200), password: z.string().max(1024) }),
     response: { description: 'Password changed; sign in again (with MFA)', schema: done },
     handler: async ({ body, req, res }) => {
@@ -569,6 +587,7 @@ export function registerStaffAuth(api: ApiRegistry, ctx: AppContext) {
         staff: { ...a, isAdmin: false, permissions: [] },
         mfa: 'enroll' as const,
         csrfToken: s.csrfToken,
+        expiresAt: expiryOf(s),
       },
     };
   }

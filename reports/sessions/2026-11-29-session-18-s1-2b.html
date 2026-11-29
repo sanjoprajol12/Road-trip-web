@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Session 18: S1.2b</title>
+<style>
+  :root { --page:#ffffff; --surface:#f5f6f7; --line:#e1e4e8; --ink:#16181b; --muted:#575c63; --success:#2f6b3d; --warning:#8a5a00; --danger:#b42318; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--page); color:var(--ink); font:16px/1.55 system-ui, sans-serif; }
+  main { max-width:56rem; margin:0 auto; padding:32px 16px 64px; }
+  h1 { font-size:2rem; line-height:1.15; margin:0 0 4px; }
+  h2 { font-size:1.25rem; margin:40px 0 12px; padding-top:16px; border-top:1px solid var(--line); }
+  h3 { font-size:1.0625rem; margin:24px 0 8px; }
+  .meta { color:var(--muted); margin:0 0 24px; }
+  table { width:100%; border-collapse:collapse; font-size:.9375rem; }
+  th, td { text-align:left; vertical-align:top; padding:8px 12px; border-bottom:1px solid var(--line); }
+  th { font-size:.75rem; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); background:var(--surface); }
+  code { font-size:.875em; overflow-wrap:anywhere; }
+  .ok { color:var(--success); font-weight:600; }
+  .warn { color:var(--warning); font-weight:600; }
+  .bad { color:var(--danger); font-weight:600; }
+  ul, ol { padding-left:20px; }
+  @media (max-width: 640px) { table, thead, tbody, tr, th, td { display:block; } thead { display:none; } td { border:0; padding:4px 12px; } tr { border-bottom:1px solid var(--line); padding:8px 0; } }
+  .tag { display:inline-block; font-size:.75rem; font-weight:600; padding:1px 6px; border:1px solid var(--line); border-radius:2px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Session 18: S1.2b</h1>
+  <p class="meta">My Ride Nepal (Node rebuild) · <time datetime="2026-11-29">29 November 2026</time> · staff forgot/reset password, password change, session time-limit warnings, permission navigation · implemented and tested locally · uncommitted, waiting for the owner's review · nothing committed, pushed or deployed</p>
+
+  <h2>Goal</h2>
+  <p>Implement S1.2b as approved (E1–E6) with the owner's nine additional requirements: server-calculated expiry, defined behaviour per session kind, synchronisation with server responses, no background polling, an explicit "Stay signed in", native <code>&lt;dialog&gt;</code> with B7, navigation that never replaces backend checks, B9 for reset links, and the fixture safeguards.</p>
+
+  <h2>Current State</h2>
+  <table>
+    <thead><tr><th>Repository</th><th>HEAD = origin/develop</th><th>Uncommitted</th></tr></thead>
+    <tbody>
+      <tr><td>backend</td><td>7f131cb</td><td>12 modified + the session 17 and 18 reports</td></tr>
+      <tr><td>frontend</td><td>8d0925d</td><td>1 modified: <code>src/lib/api/schema.d.ts</code> (regenerated, 7 lines)</td></tr>
+      <tr><td>admin</td><td>8146a21</td><td>13 modified + 16 new</td></tr>
+    </tbody>
+  </table>
+  <p>S1.3 not started. No session list or "sign out everywhere" (E6). One API instance until R1. No real staff account; nothing deployed.</p>
+
+  <h2>Expiry behaviour (E1, requirements 1–5)</h2>
+  <table>
+    <thead><tr><th>Session</th><th><code>expiresAt</code></th><th>Slides?</th></tr></thead>
+    <tbody>
+      <tr><td>none (guest)</td><td><code>null</code></td><td>—</td></tr>
+      <tr><td>password step done, MFA pending</td><td>idle and absolute of the 10-minute pending session</td><td>no</td></tr>
+      <tr><td>enrolment (set-up link, invitation)</td><td>idle and absolute of the 15-minute enrolment session</td><td>no</td></tr>
+      <tr><td>full (MFA verified)</td><td>idle after this request's own sliding (at most once a minute, capped by absolute); absolute 8 h from sign-in</td><td>idle yes; <b>absolute never</b> (kept across a password change)</td></tr>
+    </tbody>
+  </table>
+  <ul>
+    <li>Computed by the server and returned in every staff session response (session, sign-in, verify, enrolment start, invitation acceptance). Additive OpenAPI change: <code>StaffSessionExpiry</code> and <code>StaffSessionState.data.expiresAt</code>; 43 operations unchanged.</li>
+    <li>The portal compares the times with the server's clock, measured from the response <code>Date</code> header, so a wrong computer clock does not move the warning (tested with a server clock 10 minutes ahead).</li>
+    <li>No polling: the session is read when a page needs it, after a password change, or when the person chooses "Stay signed in"; the countdown is a local tick that never calls the API (asserted in component and browser tests).</li>
+    <li>Warnings: two minutes before the idle end (Esc cannot dismiss it: the person chooses "Stay signed in" or "Sign out now"); five minutes before the absolute end (acknowledge only; it cannot be extended). At the end: <code>POST /admin/auth/logout</code>, then the sign-in page explains why.</li>
+  </ul>
+
+  <h2>Active Files</h2>
+  <table>
+    <thead><tr><th>Repository</th><th>Files</th></tr></thead>
+    <tbody>
+      <tr><td>backend (modified)</td><td><code>src/modules/auth/sessions.ts</code>, <code>src/modules/auth/staff-auth.routes.ts</code>, <code>src/types/express.d.ts</code>, <code>scripts/e2e-staff-fixtures.ts</code>, <code>openapi.json</code>, <code>tests/auth-staff.test.ts</code>, <code>docs/api/API_DESIGN.md</code>, <code>docs/architecture/IMPLEMENTATION_ROADMAP.md</code>, <code>docs/architecture/TECHNICAL_DECISIONS.md</code> (TD-29), <code>docs/architecture/acceptance/S1-identity-and-access.md</code> (G1–G7), <code>docs/security/ACCOUNT_AND_SESSION_POLICY.md</code>, <code>handoff.md</code></td></tr>
+      <tr><td>backend (new)</td><td><code>reports/sessions/2026-11-29-session-17-s1-2b-plan.html</code>, this report</td></tr>
+      <tr><td>frontend (modified)</td><td><code>src/lib/api/schema.d.ts</code></td></tr>
+      <tr><td>admin (modified)</td><td><code>e2e/fixtures.ts</code>, <code>e2e/staff-auth.spec.ts</code>, <code>src/app/routes.tsx</code>, <code>src/features/auth/SignInForms.tsx</code>, <code>src/features/auth/link-token.ts</code>, <code>src/features/auth/session.ts</code>, <code>src/i18n/en.ts</code>, <code>src/layouts/StaffLayout.tsx</code>, <code>src/lib/api/client.ts</code>, <code>src/lib/api/schema.d.ts</code>, <code>src/pages/sign-in/SignInPage.tsx</code>, <code>src/pages/sign-in/SignInPage.test.tsx</code>, <code>src/test/setup.ts</code></td></tr>
+      <tr><td>admin (new)</td><td><code>e2e/helpers.ts</code>, <code>e2e/staff-account.spec.ts</code>, <code>src/components/Dialog.tsx</code> (+ test), <code>src/features/auth/IdleWarning.tsx</code> (+ test), <code>src/features/nav/items.ts</code>, <code>src/features/nav/nav.tsx</code> (+ test), <code>src/pages/account/AccountPage.tsx</code> (+ test), <code>src/pages/forgot-password/ForgotPasswordPage.tsx</code> (+ test), <code>src/pages/reset-password/ResetPasswordPage.tsx</code> (+ test)</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Changes Made</h2>
+  <ul>
+    <li><b>Forgot</b> (<code>/forgot-password</code>, linked from sign-in): validation; the same answer for any address; rate-limit message keeps the address.</li>
+    <li><b>Reset</b> (<code>/reset-password#token=…</code>): B9 like set-up links (fragment removed before the router, token in memory until accepted or refused, never shown); validation and server field errors (breached password); success, expired or used, and missing-link states.</li>
+    <li><b>Your account</b> (<code>/account</code>): change password; wrong current password on its field; success re-reads the session so the new CSRF token and times come from the server.</li>
+    <li><b>Dialog</b> (E2): native <code>&lt;dialog&gt;</code> with <code>showModal()</code>; named and described; focus to the first action and back to the trigger; Esc only when allowed; full width less gutters on phones.</li>
+    <li><b>Navigation</b> (E5): Overview and Your account, with an optional permission per item (administrators see all), <code>aria-current</code>, and a "You need the permission …" panel for a page opened directly. Navigation only (requirement 7).</li>
+    <li><b>Reset limit</b> (E3): 30 per 10 minutes per IP, its own counter. <b>Fixtures</b> (E4): a reset token for a dedicated fixture account; database refusal, outside-repository path, mode 0600, no overwrite and deletion after the run unchanged (re-checked).</li>
+  </ul>
+
+  <h2>Tests</h2>
+  <table>
+    <thead><tr><th>Check</th><th>Result</th></tr></thead>
+    <tbody>
+      <tr><td>backend: <code>npm run check</code></td><td class="ok">exit 0; 152 tests (146 + 6: expiry for guest, pending, enrolment and full sessions; idle slides and caps, absolute fixed and kept across a password change; verify returns its new session's times; reset limit and 429-not-consumed); 0 vulnerabilities</td></tr>
+      <tr><td>frontend: <code>npm run check</code></td><td class="ok">exit 0; 3 tests; build; 0 vulnerabilities</td></tr>
+      <tr><td>admin: <code>npm run check</code></td><td class="ok">exit 0; 45 tests (27 + 18: Dialog 2, IdleWarning 4, forgot 2, reset 4, account 2, navigation 3, sign-in 1); build (initial bundle 118.5 kB gzipped); 0 vulnerabilities</td></tr>
+      <tr><td>OpenAPI drift</td><td class="ok">additive only (1 schema, 1 property; 43 operations unchanged); stable on regeneration; both apps' types identical to it</td></tr>
+      <tr><td>admin E2E (Chromium, Firefox, mobile) against the local backend</td><td class="ok">39 passed (13 tests × 3), including 4 new: forgot, reset with B9 leak checks, password change with a second browser and navigation, time limit with Playwright's clock (warning, focus, Esc refused, axe, Stay signed in sends exactly one request, sign-out explained); fixture file deleted after</td></tr>
+      <tr><td>frontend E2E</td><td class="ok">9 passed</td></tr>
+      <tr><td>Breakage check</td><td class="ok">removing <code>/reset-password</code> from the link paths made the reset E2E fail on the URL; restored byte for byte</td></tr>
+      <tr><td>Fixture safeguards</td><td class="ok">refused a path inside a repository, a non-E2E database and an existing file</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Failed Attempts</h2>
+  <ul>
+    <li>First E2E run: the time-limit test reached the sign-in page without the explanation, in all three browsers. The route guard's redirect replaced the navigation state that carried the reason. Fixed by keeping the reason in a module value read by the sign-in page (cleared on the next sign-in or a manual sign-out); then 39/39.</li>
+    <li>A component test failed on the countdown wording because the <code>Date</code> header has whole seconds; the fake clock now starts on a whole second.</li>
+    <li>A backend test compared against the wrong one of two sessions; fixed by starting from one session.</li>
+  </ul>
+
+  <h2>Not verified</h2>
+  <ul>
+    <li>The 8-hour absolute-end warning in a browser: the API keeps real time, so it is covered by component tests only.</li>
+    <li>The "You need the permission …" panel in a browser: no permissioned page exists until S1.3; covered by component tests.</li>
+    <li>WebKit locally; GitHub Actions (nothing pushed); NVDA and VoiceOver.</li>
+  </ul>
+
+  <h2>Known Issues</h2>
+  <ul>
+    <li>The idle warning follows the server's idle time as last read; S1.3 screens that write without changing page should read the session again after a write (as the account page does), or the warning may come early (never late).</li>
+    <li>Admin CI needs the pushed backend (new fixture fields, <code>expiresAt</code>): push backend first.</li>
+    <li>Still open: one API instance until R1; axe skipped in Firefox; dev database not migrated to 0006; admin commit 8a8c7f5 has a Claude co-author trailer; session 8 report missing.</li>
+  </ul>
+
+  <h2>Next Steps</h2>
+  <ol>
+    <li>Owner: review S1.2b; commit backend, then frontend, then admin; push in that order; watch CI.</li>
+    <li>Then S1.3, after approval.</li>
+  </ol>
+</main>
+</body>
+</html>
