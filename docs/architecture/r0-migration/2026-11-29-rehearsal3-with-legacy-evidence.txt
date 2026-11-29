@@ -1,0 +1,41 @@
+== develop history
+* 920e8ad Docs: describe the one-repository layout
+* 2a37e9f Repository-wide files for my-ride-nepal: root workflows, README, .gitignore, CLAUDE.md
+*   7dd7708 Merge the admin history into admin/
+|\  
+| * 4b6578e Move the admin application into admin/ for the my-ride-nepal repository
+| * 951e681 CI: give the E2E API the MFA key the S1 backend requires
+| * 669c959 Track the API client: anchor the CI checkout ignore rule
+| * 2e24dc3 fixed
+| * 8a8c7f5 Node.js rebuild: staff portal foundation
+*   cbd6e90 Merge the frontend history into frontend/
+|\  
+| * 9829a4c Move the frontend application into frontend/ for the my-ride-nepal repository
+| * 44fb7ab CI: give the E2E API the MFA key the S1 backend requires
+| * 04d4830 Track the API client: anchor the CI checkout ignore rule
+| * 95a9217 fixed
+| * 9128ed1 Public website foundation
+* 3c4a5a5 Move the backend application into backend/ for the my-ride-nepal repository
+* 968335a Docs: one parent repository decision, migration plan, security follow-ups
+* ee8e92c S1: rider and staff authentication
+* bf09f0d fixed
+* f96a0f1 Record the three-repository setup in the handoff
+* 171e4e1 Node.js rebuild: API foundation and project documentation
+
+== refs
+920e8ad commit refs/heads/develop
+4fcd155 commit refs/heads/legacy/admin/laravel-develop-2026-11-27
+f4a5bf0 commit refs/heads/legacy/admin/main
+c84ae88 commit refs/heads/legacy/web/laravel-develop-2026-11-27
+8f2638b commit refs/heads/legacy/web/main
+e118b1c tag refs/tags/import/admin-develop
+e70ba73 tag refs/tags/import/backend-develop
+5c5a9a8 tag refs/tags/import/frontend-develop
+
+== import tags
+object 968335aad85df185875064507d448035f55fa0c0 Last commit of Road-trip-web develop before the R0 import
+object 44fb7ab2456fcd9c67890ce459e1eb6a64ed08c6 Last commit of Road-trip-front develop before the R0 import
+object 951e6811866a9f9f2ee49664edfbfcf4e4b7d12c Last commit of Road-trip-admin develop before the R0 import
+
+size-pack: 3.47 MiB
+legacy-only commits: 20

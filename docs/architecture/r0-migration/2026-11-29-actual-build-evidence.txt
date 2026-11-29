@@ -1,0 +1,61 @@
+== source -> destination
+backend develop 968335a -> present in my-ride-nepal: commit ; is ancestor of develop: yes
+frontend develop 44fb7ab -> present in my-ride-nepal: commit ; is ancestor of develop: yes
+admin develop 951e681 -> present in my-ride-nepal: commit ; is ancestor of develop: yes
+
+== API contract
+backend/openapi.json blob: original 443dec260f5e new 443dec260f5e
+frontend schema.d.ts: original fee6a4a66082 new fee6a4a66082
+admin schema.d.ts: original fee6a4a66082 new fee6a4a66082
+
+== application source unchanged (src/, tests/, database/ blobs)
+backend: 21d848521887 vs 21d848521887 identical
+frontend: 75a297142bec vs 75a297142bec identical
+admin: fd886001067b vs fd886001067b identical
+
+== changed after the import merge
+ .../ci.yml => .github/workflows/admin.yml          | 29 +++++++++++-----------
+ .../ci.yml => .github/workflows/backend.yml        | 10 ++++++--
+ .../ci.yml => .github/workflows/frontend.yml       | 29 +++++++++++-----------
+ .gitignore                                         |  4 +++
+ CLAUDE.md                                          | 17 ++++++-------
+ README.md                                          | 24 ++++++++++++++++++
+ admin/.gitignore                                   |  2 --
+ admin/README.md                                    |  2 +-
+ backend/README.md                                  |  2 +-
+ docs/README.md                                     | 18 +++++++-------
+ docs/architecture/SYSTEM_ARCHITECTURE.md           |  2 +-
+ frontend/.gitignore                                |  2 --
+ frontend/README.md                                 |  2 +-
+ 13 files changed, 84 insertions(+), 59 deletions(-)
+
+== develop history
+* 5d92250 2026-11-29 Docs: describe the one-repository layout
+* ee0c85b 2026-11-29 Repository-wide files for my-ride-nepal: root workflows, README, .gitignore, CLAUDE.md
+*   7ccdca9 2026-11-29 Merge the admin history into admin/
+|\  
+| * a273d35 2026-11-29 Move the admin application into admin/ for the my-ride-nepal repository
+| * 951e681 2026-11-29 CI: give the E2E API the MFA key the S1 backend requires
+| * 669c959 2026-11-29 Track the API client: anchor the CI checkout ignore rule
+| * 2e24dc3 2026-11-29 fixed
+| * 8a8c7f5 2026-11-27 Node.js rebuild: staff portal foundation
+*   7f10bd0 2026-11-29 Merge the frontend history into frontend/
+|\  
+| * 6f7c6ad 2026-11-29 Move the frontend application into frontend/ for the my-ride-nepal repository
+| * 44fb7ab 2026-11-29 CI: give the E2E API the MFA key the S1 backend requires
+| * 04d4830 2026-11-29 Track the API client: anchor the CI checkout ignore rule
+| * 95a9217 2026-11-29 fixed
+| * 9128ed1 2026-11-27 Public website foundation
+* 9287001 2026-11-29 Move the backend application into backend/ for the my-ride-nepal repository
+* 968335a 2026-11-29 Docs: one parent repository decision, migration plan, security follow-ups
+* ee8e92c 2026-11-29 S1: rider and staff authentication
+* bf09f0d 2026-11-29 fixed
+* f96a0f1 2026-11-27 Record the three-repository setup in the handoff
+* 171e4e1 2026-11-27 Node.js rebuild: API foundation and project documentation
+
+== refs
+5d92250 commit refs/heads/develop 
+4a2e4ee tag refs/tags/import/admin-develop 951e681
+7182221 tag refs/tags/import/backend-develop 968335a
+132efef tag refs/tags/import/frontend-develop 44fb7ab
+size-pack: 337.69 KiB

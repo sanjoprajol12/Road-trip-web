@@ -1,0 +1,4 @@
+# Repository-wide only. Each application keeps its own .gitignore (node_modules, dist, .env, …).
+.impeccable/
+.DS_Store
+Thumbs.db

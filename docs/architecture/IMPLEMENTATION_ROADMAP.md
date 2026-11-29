@@ -57,15 +57,15 @@ Status: **approved** (2026-11-27). The owner answered Q-01, Q-02, Q-20 and Q-22 
 
 ---
 
-## R0: Repository consolidation (S): **rehearsal approved (2026-11-29); actual migration not approved**
+## R0: Repository consolidation (S): **built locally and verified (2026-11-29); GitHub repository not created, nothing pushed**
 
 Owner decision Q-29 / TD-26 (2026-11-29): one parent repository with three independent applications. Plan, gates and rollback: `REPOSITORY_MIGRATION_PLAN.md`. **Sequence:** S1 backend is done and committed locally in the three current repositories; R0 runs next (after approval); the S1 frontend and admin screens start only after R0 is executed and its CI is green, so they are built and committed once, in the final layout.
 
 | # | Task | Done when |
 |---|---|---|
 | R0.1 | Owner names the parent repository and approves the rehearsal (gate G1, partial) | done 2026-11-29: name `my-ride-nepal` (not created); rehearsal only |
-| R0.2 | Rehearsal from disposable fresh clones, with the full verification (G2) | every check in the plan's §6 passes; script and results in the session report; then **stop for the owner's approval of the actual migration** |
-| R0.3 | Owner creates the empty repository (G3); Claude builds the real parent repository in a new folder (G4) | §6 passes in the new folder |
+| R0.2 | Rehearsal from disposable fresh clones, with the full verification (G2) | **done 2026-11-29:** 56 checks passed, 0 failed (plan §10, `r0-migration/`); stopped for the owner's approval of the actual migration |
+| R0.3 | Claude builds the real parent repository in a new folder (G4); owner creates the empty repository (G3) | **G4 done 2026-11-29:** `/var/www/html/my-ride-nepal`, verify 57/0, app checks 0 failures, legacy branches not imported (plan §12). **G3 waits for the owner's review of the final report** |
 | R0.4 | Owner pushes with plain pushes (G5); the three workflows run (G6) | CI observed green |
 | R0.5 | Owner switches the working folder (G7); old repositories archived later, never deleted (G8) | handoff and CLAUDE.md updated |
 

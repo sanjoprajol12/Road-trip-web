@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Session 7: Final Migration Report</title>
+<style>
+  :root { --page:#ffffff; --surface:#f5f6f7; --line:#e1e4e8; --ink:#16181b; --muted:#575c63; --success:#2f6b3d; --warning:#8a5a00; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--page); color:var(--ink); font:16px/1.55 system-ui, sans-serif; }
+  main { max-width:56rem; margin:0 auto; padding:32px 16px 64px; }
+  h1 { font-size:2rem; line-height:1.15; margin:0 0 4px; }
+  h2 { font-size:1.25rem; margin:40px 0 12px; padding-top:16px; border-top:1px solid var(--line); }
+  .meta { color:var(--muted); margin:0 0 24px; }
+  table { width:100%; border-collapse:collapse; font-size:.9375rem; }
+  th, td { text-align:left; vertical-align:top; padding:8px 12px; border-bottom:1px solid var(--line); }
+  th { font-size:.75rem; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); background:var(--surface); }
+  code { font-size:.875em; }
+  .ok { color:var(--success); font-weight:600; }
+  .warn { color:var(--warning); font-weight:600; }
+  ul, ol { padding-left:20px; }
+  @media (max-width: 640px) { table, thead, tbody, tr, th, td { display:block; } thead { display:none; } td { border:0; padding:4px 12px; } tr { border-bottom:1px solid var(--line); padding:8px 0; } }
+  pre { background:var(--surface); border:1px solid var(--line); padding:12px; overflow-x:auto; font-size:.8125rem; line-height:1.45; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Session 7: Final Migration Report</h1>
+  <p class="meta">My Ride Nepal (Node rebuild) · <time datetime="2026-11-29">29 November 2026</time> · R0: built locally, not pushed · waiting for the owner's review</p>
+
+  <h2>Objective</h2>
+  <p>Take the owner's approval of the migration up to the final review: re-check the remotes, rehearse once more with pinned source commits and without the legacy branches, build <code>my-ride-nepal</code> locally, inspect it, and report. The owner asked for no commits in the existing repositories; none were made. No GitHub repository was created and nothing was pushed.</p>
+
+  <h2>Pre-build gates</h2>
+  <table>
+    <thead><tr><th>Gate</th><th>Result</th></tr></thead>
+    <tbody>
+      <tr><td>Fetch all three remotes and compare</td><td class="ok">no remote ref changed; GitHub matches the plan exactly; every local develop ahead, 0 behind</td></tr>
+      <tr><td>Source pins</td><td class="ok">backend 968335a, frontend 44fb7ab, admin 951e681; a wrong pin stops the build</td></tr>
+      <tr><td>Final rehearsal (no legacy branches)</td><td class="ok">verify 57 passed, 0 failed; app checks 0 failures</td></tr>
+      <tr><td>Rollback</td><td class="ok">rehearsal deleted; originals identical to the snapshot, fsck clean</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Actual build: /var/www/html/my-ride-nepal (no remote)</h2>
+  <table>
+    <thead><tr><th>Check</th><th>Result</th></tr></thead>
+    <tbody>
+      <tr><td>Histories and hashes</td><td class="ok">13 original commits, identical hashes and objects; 8a8c7f5 unchanged</td></tr>
+      <tr><td>Refs</td><td><code>develop</code> 5d92250; annotated <code>import/backend-develop</code> → 968335a, <code>import/frontend-develop</code> → 44fb7ab, <code>import/admin-develop</code> → 951e681; no legacy branches (still on GitHub in the originals)</td></tr>
+      <tr><td>Behaviour and API contract</td><td class="ok"><code>openapi.json</code>, both <code>schema.d.ts</code> and every source, test, database and e2e blob identical to the sources</td></tr>
+      <tr><td>Clean clone, each app alone</td><td class="ok">backend 111 tests, frontend 3 + build, admin 3 + build, audit 0; E2E 9 + 9</td></tr>
+      <tr><td>Secrets, .env, build output</td><td class="ok">none in any commit</td></tr>
+      <tr><td>fsck, status</td><td class="ok">clean; 338 KiB</td></tr>
+      <tr><td>WebKit, GitHub Actions, live Pwned Passwords</td><td class="warn">not verified</td></tr>
+    </tbody>
+  </table>
+
+  <h2>History and refs</h2>
+  <pre>== source -&gt; destination
+backend develop 968335a -&gt; present in my-ride-nepal: commit ; is ancestor of develop: yes
+frontend develop 44fb7ab -&gt; present in my-ride-nepal: commit ; is ancestor of develop: yes
+admin develop 951e681 -&gt; present in my-ride-nepal: commit ; is ancestor of develop: yes
+
+== API contract
+backend/openapi.json blob: original 443dec260f5e new 443dec260f5e
+frontend schema.d.ts: original fee6a4a66082 new fee6a4a66082
+admin schema.d.ts: original fee6a4a66082 new fee6a4a66082
+
+== application source unchanged (src/, tests/, database/ blobs)
+backend: 21d848521887 vs 21d848521887 identical
+frontend: 75a297142bec vs 75a297142bec identical
+admin: fd886001067b vs fd886001067b identical
+
+== changed after the import merge
+ .../ci.yml =&gt; .github/workflows/admin.yml          | 29 +++++++++++-----------
+ .../ci.yml =&gt; .github/workflows/backend.yml        | 10 ++++++--
+ .../ci.yml =&gt; .github/workflows/frontend.yml       | 29 +++++++++++-----------
+ .gitignore                                         |  4 +++
+ CLAUDE.md                                          | 17 ++++++-------
+ README.md                                          | 24 ++++++++++++++++++
+ admin/.gitignore                                   |  2 --
+ admin/README.md                                    |  2 +-
+ backend/README.md                                  |  2 +-
+ docs/README.md                                     | 18 +++++++-------
+ docs/architecture/SYSTEM_ARCHITECTURE.md           |  2 +-
+ frontend/.gitignore                                |  2 --
+ frontend/README.md                                 |  2 +-
+ 13 files changed, 84 insertions(+), 59 deletions(-)
+
+== develop history
+* 5d92250 2026-11-29 Docs: describe the one-repository layout
+* ee0c85b 2026-11-29 Repository-wide files for my-ride-nepal: root workflows, README, .gitignore, CLAUDE.md
+*   7ccdca9 2026-11-29 Merge the admin history into admin/
+|\  
+| * a273d35 2026-11-29 Move the admin application into admin/ for the my-ride-nepal repository
+| * 951e681 2026-11-29 CI: give the E2E API the MFA key the S1 backend requires
+| * 669c959 2026-11-29 Track the API client: anchor the CI checkout ignore rule
+| * 2e24dc3 2026-11-29 fixed
+| * 8a8c7f5 2026-11-27 Node.js rebuild: staff portal foundation
+*   7f10bd0 2026-11-29 Merge the frontend history into frontend/
+|\  
+| * 6f7c6ad 2026-11-29 Move the frontend application into frontend/ for the my-ride-nepal repository
+| * 44fb7ab 2026-11-29 CI: give the E2E API the MFA key the S1 backend requires
+| * 04d4830 2026-11-29 Track the API client: anchor the CI checkout ignore rule
+| * 95a9217 2026-11-29 fixed
+| * 9128ed1 2026-11-27 Public website foundation
+* 9287001 2026-11-29 Move the backend application into backend/ for the my-ride-nepal repository
+* 968335a 2026-11-29 Docs: one parent repository decision, migration plan, security follow-ups
+* ee8e92c 2026-11-29 S1: rider and staff authentication
+* bf09f0d 2026-11-29 fixed
+* f96a0f1 2026-11-27 Record the three-repository setup in the handoff
+* 171e4e1 2026-11-27 Node.js rebuild: API foundation and project documentation
+
+== refs
+5d92250 commit refs/heads/develop 
+4a2e4ee tag refs/tags/import/admin-develop 951e681
+7182221 tag refs/tags/import/backend-develop 968335a
+132efef tag refs/tags/import/frontend-develop 44fb7ab
+size-pack: 337.69 KiB
+</pre>
+
+  <h2>Application checks (clean clone)</h2>
+  <pre>PASS  backend/: npm ci &amp;&amp; npm run check (Tests 111 passed, found 0 vulnerabilities)
+PASS  frontend/: npm ci &amp;&amp; npm run check (Tests 3 passed, found 0 vulnerabilities)
+PASS  admin/: npm ci &amp;&amp; npm run check (Tests 3 passed, found 0 vulnerabilities)
+PASS  E2E API served from the clone&#x27;s backend/
+PASS  frontend: generated API types identical to backend/openapi.json (API contract unchanged)
+PASS  frontend e2e (chromium, firefox, mobile): 9 passed (8.4s)
+PASS  admin: generated API types identical to backend/openapi.json (API contract unchanged)
+PASS  admin e2e (chromium, firefox, mobile): 9 passed (7.1s)
+PASS  clone status clean after installs, builds and tests
+NOTE  WebKit not run (system libraries missing); GitHub Actions not run here
+== app checks: 0 failure(s)
+</pre>
+
+  <h2>Exact push commands (owner)</h2>
+  <pre>cd /var/www/html/my-ride-nepal
+git remote add origin git@github.com:sanjoprajol12/my-ride-nepal.git
+git push origin develop
+git push origin import/backend-develop import/frontend-develop import/admin-develop
+git ls-remote origin</pre>
+  <p>Never <code>--force</code> or <code>--force-with-lease</code>. GitHub configuration, rollback and the full mapping: <code>docs/architecture/REPOSITORY_MIGRATION_PLAN.md</code> §12.</p>
+
+  <h2>Failures</h2>
+  <ul>
+    <li>The first app-check run hit the scratch area's disk quota; it also revealed two checks that passed on missing results. Both were hardened and the run repeated cleanly.</li>
+  </ul>
+
+  <h2>Outstanding</h2>
+  <ul>
+    <li>Owner review of this report; then repository creation and push.</li>
+    <li>This session's documentation is uncommitted and therefore not in <code>my-ride-nepal</code>; one docs commit there after approval.</li>
+    <li>Staff MFA enrolment remediation and shared rate-limit counters: not implemented.</li>
+    <li>S1 screens: after the push is verified.</li>
+  </ul>
+</main>
+</body>
+</html>

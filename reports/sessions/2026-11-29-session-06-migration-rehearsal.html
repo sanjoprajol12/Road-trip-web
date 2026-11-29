@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Session 6: Migration Rehearsal</title>
+<style>
+  :root { --page:#ffffff; --surface:#f5f6f7; --line:#e1e4e8; --ink:#16181b; --muted:#575c63; --success:#2f6b3d; --warning:#8a5a00; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--page); color:var(--ink); font:16px/1.55 system-ui, sans-serif; }
+  main { max-width:56rem; margin:0 auto; padding:32px 16px 64px; }
+  h1 { font-size:2rem; line-height:1.15; margin:0 0 4px; }
+  h2 { font-size:1.25rem; margin:40px 0 12px; padding-top:16px; border-top:1px solid var(--line); }
+  .meta { color:var(--muted); margin:0 0 24px; }
+  table { width:100%; border-collapse:collapse; font-size:.9375rem; }
+  th, td { text-align:left; vertical-align:top; padding:8px 12px; border-bottom:1px solid var(--line); }
+  th { font-size:.75rem; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); background:var(--surface); }
+  code { font-size:.875em; }
+  .ok { color:var(--success); font-weight:600; }
+  .warn { color:var(--warning); font-weight:600; }
+  ul, ol { padding-left:20px; }
+  @media (max-width: 640px) { table, thead, tbody, tr, th, td { display:block; } thead { display:none; } td { border:0; padding:4px 12px; } tr { border-bottom:1px solid var(--line); padding:8px 0; } }
+  pre { background:var(--surface); border:1px solid var(--line); padding:12px; overflow-x:auto; font-size:.8125rem; line-height:1.45; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Session 6: Migration Rehearsal</h1>
+  <p class="meta">My Ride Nepal (Node rebuild) · <time datetime="2026-11-29">29 November 2026</time> · CI and docs commits · R0 rehearsal on disposable copies</p>
+
+  <h2>Objective</h2>
+  <p>Commit the owner-approved CI change in both web apps and the backend documentation, then rehearse the move to one parent repository (<code>my-ride-nepal</code>) on disposable copies only, verify the owner's ten requirements, and stop for review. No repository was created, no remote changed, nothing pushed, nothing migrated.</p>
+
+  <h2>Commits (local, not pushed)</h2>
+  <table>
+    <thead><tr><th>Repository</th><th>Commit</th><th>Contents</th><th>State</th></tr></thead>
+    <tbody>
+      <tr><td>frontend</td><td><code>44fb7ab</code></td><td>CI: <code>MFA_ENCRYPTION_KEY</code> for the E2E API (one line)</td><td>2 ahead of origin 95a9217</td></tr>
+      <tr><td>admin</td><td><code>951e681</code></td><td>the same</td><td>2 ahead of origin 2e24dc3</td></tr>
+      <tr><td>backend</td><td><code>968335a</code></td><td>docs: Q-29, TD-26, migration plan, security plans, policy corrections, session 5 report</td><td>2 ahead of origin bf09f0d</td></tr>
+    </tbody>
+  </table>
+
+  <h2>CI change checks</h2>
+  <table>
+    <thead><tr><th>Check</th><th>Result</th></tr></thead>
+    <tbody>
+      <tr><td>Value is test-only</td><td class="ok">all zeros plus <code>c1c1c1c1</code>; matches none of the real local keys; encrypts nothing real</td></tr>
+      <tr><td>Compatible with the S1 backend</td><td class="ok">the exact CI env block passes the S1 env schema; without the key the API refuses to start; the pre-S1 backend ignores it</td></tr>
+      <tr><td>Not in a bundle</td><td class="ok">absent from web-app source and build output; Vite exposes only <code>VITE_*</code></td></tr>
+      <tr><td>Not in logs</td><td class="ok">production build at <code>info</code>: sign-up, sign-in and an authenticated request logged no key, session token, password or email</td></tr>
+      <tr><td>Workflow YAML; web-app checks</td><td class="ok">parse; pass</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Rehearsal results</h2>
+  <p>Two full runs from fresh clones, with a rollback between them. Final run: <strong class="ok">56 checks passed, 0 failed</strong>.</p>
+  <table>
+    <thead><tr><th>Requirement</th><th>Evidence</th></tr></thead>
+    <tbody>
+      <tr><td>1–2. Histories and hashes</td><td>every original develop commit present and reachable (5 + 4 + 4); tip commit objects byte-identical; 8a8c7f5 unchanged with its trailer; <code>log --follow</code> and <code>blame</code> reach original commits</td></tr>
+      <tr><td>3. Branches and legacy refs</td><td>legacy/web/main 8f2638b, legacy/web/laravel-develop-2026-11-27 c84ae88, legacy/admin/main f4a5bf0, legacy/admin/laravel-develop-2026-11-27 4fcd155; no tags existed</td></tr>
+      <tr><td>4. Import tags</td><td>import/backend-develop → 968335a, import/frontend-develop → 44fb7ab, import/admin-develop → 951e681 (annotated)</td></tr>
+      <tr><td>5. Structure</td><td>root as planned; every application blob identical; only the 16 planned files change after the import</td></tr>
+      <tr><td>6. Independent apps</td><td>clean clone, each folder alone: backend 111 tests, frontend 3 + build, admin 3 + build, audit 0; E2E 9 + 9 with the API started from the clone's <code>backend/</code>; type-drift steps pass</td></tr>
+      <tr><td>7. API clients</td><td>tracked in both web apps</td></tr>
+      <tr><td>8. Nothing unwanted</td><td>no <code>.env</code> in any commit of any branch; no real secret or key pattern in the whole history; no build or test output</td></tr>
+      <tr><td>9. Clean status</td><td>clean after the build and after installs, builds and tests in the clone</td></tr>
+      <tr><td>10. Rollback</td><td>rehearsal deleted; the originals' refs and working-tree status identical to the snapshot; <code>fsck --full</code> clean; remotes unchanged</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Failures and limitations</h2>
+  <ul>
+    <li>Run 1 passed its checks but a broader search found old-layout wording the plan had missed; a separate clean-up commit was added and the check widened.</li>
+    <li>Run 2: one check was wrong (Git reports the workflow moves as renames); the check was fixed, and two README links plus one sentence were added to the clean-up. Run 3 passed.</li>
+    <li>The seven commits the build creates get new hashes on every run; only the original commits are guaranteed identical.</li>
+    <li>Legacy branches came from the originals' remote-tracking refs; fetch and compare with <code>ls-remote</code> before the real build.</li>
+    <li class="warn">GitHub Actions not run (workflows parsed and their steps run by hand); WebKit not run; live Pwned Passwords not checked.</li>
+    <li>The legacy branches bring 20 old Laravel/Vue commits into the new repository; scanned clean. Keeping them is the owner's choice.</li>
+  </ul>
+
+  <h2>Exact commands</h2>
+  <p>Run as <code>bash rehearse.sh /var/www/html/Road-trip-node &lt;empty folder&gt;</code>, then <code>bash verify.sh /var/www/html/Road-trip-node &lt;same folder&gt;</code>, after saving each original's refs and status to <code>before-&lt;app&gt;.refs</code> / <code>.status</code> in that folder. Files: <code>docs/architecture/r0-migration/</code>.</p>
+  <pre>#!/usr/bin/env bash
+# R0 rehearsal: build the my-ride-nepal parent repository from disposable copies of the three repositories.
+# Reads the originals only (clone and fetch FROM them). Never pushes, never touches a remote.
+# Usage: bash rehearse.sh &lt;source folder&gt; &lt;empty work folder&gt;
+set -euo pipefail
+SRC=$1
+R=$2
+HERE=$(cd &quot;$(dirname &quot;$0&quot;)&quot; &amp;&amp; pwd)
+[ -e &quot;$R/clones&quot; ] || [ -e &quot;$R/my-ride-nepal&quot; ] &amp;&amp; { echo &quot;work folder $R is not fresh&quot;; exit 1; }
+mkdir -p &quot;$R/clones&quot;
+export GIT_AUTHOR_NAME=$(git -C &quot;$SRC/backend&quot; config user.name) GIT_AUTHOR_EMAIL=$(git -C &quot;$SRC/backend&quot; config user.email)
+export GIT_COMMITTER_NAME=$GIT_AUTHOR_NAME GIT_COMMITTER_EMAIL=$GIT_AUTHOR_EMAIL
+
+# 1. Fresh, independent copies (--no-local: objects copied, no hard links into the originals)
+git clone -q --no-local &quot;$SRC/backend&quot;  &quot;$R/clones/web&quot;
+git clone -q --no-local &quot;$SRC/frontend&quot; &quot;$R/clones/front&quot;
+git clone -q --no-local &quot;$SRC/admin&quot;    &quot;$R/clones/admin&quot;
+# Legacy branches, from the originals&#x27; remote-tracking refs (fetched from GitHub read-only earlier today)
+git -C &quot;$R/clones/web&quot; fetch -q &quot;$SRC/backend&quot; \
+  refs/remotes/origin/main:refs/heads/legacy-main \
+  refs/remotes/origin/laravel-develop-2026-11-27:refs/heads/legacy-laravel-develop-2026-11-27
+git -C &quot;$R/clones/admin&quot; fetch -q &quot;$SRC/admin&quot; \
+  refs/remotes/origin/main:refs/heads/legacy-main \
+  refs/remotes/origin/laravel-develop-2026-11-27:refs/heads/legacy-laravel-develop-2026-11-27
+
+# 2. One ordinary &quot;move&quot; commit per history; the original commits stay untouched as its parents
+move() { # &lt;clone&gt; &lt;folder&gt; &lt;entries kept at the root...&gt;
+  local c=$1 dir=$2; shift 2
+  git -C &quot;$c&quot; switch -q -c migrate develop
+  mkdir -p &quot;$c/$dir&quot;
+  git -C &quot;$c&quot; ls-tree --name-only HEAD | while read -r entry; do
+    keep=no; for k in &quot;$@&quot;; do [ &quot;$entry&quot; = &quot;$k&quot; ] &amp;&amp; keep=yes; done
+    [ $keep = yes ] || git -C &quot;$c&quot; mv &quot;$entry&quot; &quot;$dir/$entry&quot;
+  done
+  git -C &quot;$c&quot; commit -q -m &quot;Move the ${dir} application into ${dir}/ for the my-ride-nepal repository&quot; \
+    -m &quot;History is unchanged: every earlier commit keeps its hash. Part of R0 (TD-26).&quot;
+}
+move &quot;$R/clones/web&quot;   backend docs reports handoff.md CLAUDE.md
+move &quot;$R/clones/front&quot; frontend
+move &quot;$R/clones/admin&quot; admin
+
+# 3. The parent repository: the backend history is the first-parent line; the two web apps merge in
+P=$R/my-ride-nepal
+git init -q -b develop &quot;$P&quot;
+git -C &quot;$P&quot; fetch -q &quot;$R/clones/web&quot;   migrate:refs/heads/import-web   legacy-main:refs/heads/legacy/web/main legacy-laravel-develop-2026-11-27:refs/heads/legacy/web/laravel-develop-2026-11-27
+git -C &quot;$P&quot; fetch -q &quot;$R/clones/front&quot; migrate:refs/heads/import-front
+git -C &quot;$P&quot; fetch -q &quot;$R/clones/admin&quot; migrate:refs/heads/import-admin legacy-main:refs/heads/legacy/admin/main legacy-laravel-develop-2026-11-27:refs/heads/legacy/admin/laravel-develop-2026-11-27
+git -C &quot;$P&quot; switch -q -C develop import-web
+git -C &quot;$P&quot; merge -q --no-edit --allow-unrelated-histories import-front -m &quot;Merge the frontend history into frontend/&quot;
+git -C &quot;$P&quot; merge -q --no-edit --allow-unrelated-histories import-admin -m &quot;Merge the admin history into admin/&quot;
+git -C &quot;$P&quot; branch -q -D import-web import-front import-admin
+
+# 4. Repository-wide files: root workflows (per-app ones never run from subfolders), README, .gitignore,
+#    and CLAUDE.md updated for the one-repository layout
+git -C &quot;$P&quot; rm -q -r backend/.github frontend/.github admin/.github
+mkdir -p &quot;$P/.github/workflows&quot;
+cp &quot;$HERE/root/backend.yml&quot; &quot;$P/.github/workflows/backend.yml&quot;
+for app in frontend admin; do sed &quot;s/__APP__/$app/g&quot; &quot;$HERE/root/webapp.yml&quot; &gt; &quot;$P/.github/workflows/$app.yml&quot;; done
+cp &quot;$HERE/root/README.md&quot; &quot;$P/README.md&quot;
+cp &quot;$HERE/root/gitignore&quot; &quot;$P/.gitignore&quot;
+python3 -I &quot;$HERE/root/claude_md.py&quot; &quot;$P/CLAUDE.md&quot;
+git -C &quot;$P&quot; add -A
+git -C &quot;$P&quot; commit -q -m &quot;Repository-wide files for my-ride-nepal: root workflows, README, .gitignore, CLAUDE.md&quot; \
+  -m &quot;One workflow per application, path-filtered; the web apps&#x27; E2E starts the API from backend/ in the same checkout.&quot;
+
+# 4b. Wording and paths that still described three repositories (docs/README.md, backend/README.md,
+#     the web apps&#x27; obsolete CI-checkout ignore line); a separate commit, so the import stays byte-identical
+python3 -I &quot;$HERE/root/cleanup.py&quot; &quot;$P&quot;
+git -C &quot;$P&quot; add -A
+git -C &quot;$P&quot; commit -q -m &quot;Docs: describe the one-repository layout&quot; \
+  -m &quot;docs/README.md and backend/README.md point to the root documentation; the web apps no longer ignore /api/ (CI no longer checks a second repository out there).&quot;
+
+# 5. Import-point tags on the last original commit of each develop
+tag() { git -C &quot;$P&quot; tag -a &quot;import/$1-develop&quot; &quot;$2&quot; -m &quot;Last commit of $3 develop before the R0 import&quot;; }
+tag backend  &quot;$(git -C &quot;$SRC/backend&quot;  rev-parse develop)&quot; Road-trip-web
+tag frontend &quot;$(git -C &quot;$SRC/frontend&quot; rev-parse develop)&quot; Road-trip-front
+tag admin    &quot;$(git -C &quot;$SRC/admin&quot;    rev-parse develop)&quot; Road-trip-admin
+
+git -C &quot;$P&quot; gc -q
+echo &quot;parent repository built at $P&quot;
+</pre>
+
+  <h2>Resulting history and refs</h2>
+  <pre>== develop history
+* 920e8ad Docs: describe the one-repository layout
+* 2a37e9f Repository-wide files for my-ride-nepal: root workflows, README, .gitignore, CLAUDE.md
+*   7dd7708 Merge the admin history into admin/
+|\  
+| * 4b6578e Move the admin application into admin/ for the my-ride-nepal repository
+| * 951e681 CI: give the E2E API the MFA key the S1 backend requires
+| * 669c959 Track the API client: anchor the CI checkout ignore rule
+| * 2e24dc3 fixed
+| * 8a8c7f5 Node.js rebuild: staff portal foundation
+*   cbd6e90 Merge the frontend history into frontend/
+|\  
+| * 9829a4c Move the frontend application into frontend/ for the my-ride-nepal repository
+| * 44fb7ab CI: give the E2E API the MFA key the S1 backend requires
+| * 04d4830 Track the API client: anchor the CI checkout ignore rule
+| * 95a9217 fixed
+| * 9128ed1 Public website foundation
+* 3c4a5a5 Move the backend application into backend/ for the my-ride-nepal repository
+* 968335a Docs: one parent repository decision, migration plan, security follow-ups
+* ee8e92c S1: rider and staff authentication
+* bf09f0d fixed
+* f96a0f1 Record the three-repository setup in the handoff
+* 171e4e1 Node.js rebuild: API foundation and project documentation
+
+== refs
+920e8ad commit refs/heads/develop
+4fcd155 commit refs/heads/legacy/admin/laravel-develop-2026-11-27
+f4a5bf0 commit refs/heads/legacy/admin/main
+c84ae88 commit refs/heads/legacy/web/laravel-develop-2026-11-27
+8f2638b commit refs/heads/legacy/web/main
+e118b1c tag refs/tags/import/admin-develop
+e70ba73 tag refs/tags/import/backend-develop
+5c5a9a8 tag refs/tags/import/frontend-develop
+
+== import tags
+object 968335aad85df185875064507d448035f55fa0c0 Last commit of Road-trip-web develop before the R0 import
+object 44fb7ab2456fcd9c67890ce459e1eb6a64ed08c6 Last commit of Road-trip-front develop before the R0 import
+object 951e6811866a9f9f2ee49664edfbfcf4e4b7d12c Last commit of Road-trip-admin develop before the R0 import
+
+size-pack: 3.47 MiB
+legacy-only commits: 20
+</pre>
+
+  <h2>Outstanding</h2>
+  <ul>
+    <li>Actual migration: not approved (checklist in the plan, §11).</li>
+    <li>Staff MFA enrolment remediation: mandatory before any real staff account; not implemented.</li>
+    <li>Shared rate-limit counters: required before multi-instance deployment; not implemented.</li>
+    <li>S1 screens: on hold until the migration is executed and verified.</li>
+    <li>This session's backend docs (plan §10–11, scripts, roadmap, handoff, this report) are not committed.</li>
+  </ul>
+</main>
+</body>
+</html>
