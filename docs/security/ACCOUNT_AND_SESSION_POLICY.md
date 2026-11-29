@@ -29,8 +29,8 @@ Status: **in force** from S1 (2026-11-29). Decided by the owner in Q-27 (passwor
 | Cookie flags: `HttpOnly`, `SameSite=Strict`, host-only (no `Domain`), `Secure` whenever `APP_URL` is HTTPS (production refuses a non-HTTPS URL except on localhost) | `cookieOptions`, `loadEnv` | `auth-rider` and `auth-staff` cookie tests |
 | The audience is chosen by path: `/api/v1/admin/*` reads only the staff cookie and table, everything else only the rider ones | `sessionMiddleware` | `auth-rider` "audience separation"; `auth-staff` "never accepts a staff session on rider routes" |
 | Every request checks idle expiry, absolute expiry and the account status | `sessionMiddleware` | `auth-rider` and `auth-staff` "ends after the idle timeout and the absolute lifetime"; deactivated rider test |
-| Session id rotated: at every sign-in (the previous session is deleted), after the MFA step, after email confirmation (rider gains write access), after a password change. Rotation never extends the absolute lifetime | `createSession`, `rotateSession` | `auth-rider` "issues a new session id", email confirmation and password change tests; `auth-staff` "enrols at the first sign-in" (CSRF token changes) |
-| Revocation: logout (this device); password change (every other device); password reset (every device); rider suspension or deactivation; staff suspension, deactivation, role change, MFA reset; "sign out other devices"; one device; staff with `users.sessions.revoke` can sign out a rider or a colleague | `revokeSessions` callers | `auth-rider` "logs out", "resets…ends every session", "lists sessions, signs out one or all others"; `auth-staff` suspension, roles, revoke and MFA-reset tests |
+| Session id rotated: at every sign-in (the previous session is deleted), after the MFA step, after email confirmation (rider gains write access; the session rotated is the one making the confirmation request, when it belongs to the same rider, since the link may be opened on another device), after a password change. Rotation never extends the absolute lifetime | `createSession`, `rotateSession` | `auth-rider` "issues a new session id", email confirmation and password change tests; `auth-staff` "enrols at the first sign-in" (CSRF token changes) |
+| Revocation: logout (this device); password change (every other device); password reset (every device); rider suspension (staff route); rider deactivation (the status is checked on every request, so the next request ends the session; no staff route sets it yet); staff suspension, deactivation, role change, MFA reset; "sign out other devices"; one device; staff with `users.sessions.revoke` can sign out a rider or a colleague | `revokeSessions` callers | `auth-rider` "logs out", "resets with a single-use 30-minute token, ends every session and confirms the email", "lists sessions, signs out one or all others"; `auth-staff` suspension, roles, revoke and MFA-reset tests |
 | Responses are never cached (`Cache-Control: no-store`) | `sessionMiddleware` | `auth-rider` "marks every API response as not cacheable" |
 
 ## 3. CSRF
@@ -59,6 +59,7 @@ Links point only to `APP_URL` / `ADMIN_URL` from the environment, never to anyth
 - Lost device: an administrator (`users.manage_staff`, recent password) or the server console (`npm run staff -- reset-mfa --email …`) clears it, which also ends that person's sessions.
 - Audited: enrolment, recovery-code use, reset. Each code attempt is in `login_events`.
 - Proved by `tests/auth-units.test.ts` (RFC test vectors, drift, replay) and `tests/auth-staff.test.ts` "staff MFA".
+- **Known limitation (trust on first use):** a never-enrolled account can be enrolled by anyone who knows its password, because the password sign-in opens the enrolment step. The account is not usable before enrolment (every permission route refuses an MFA-pending session), but whoever enrols first holds both factors. Remediation (an enrolment credential bound to the invitation, console or reset, and no session for password-only sign-in of a never-enrolled account): `STAFF_MFA_ENROLMENT_REMEDIATION.md`, planned, **not implemented**.
 
 ## 6. Accounts and authorization
 
@@ -68,13 +69,15 @@ Links point only to `APP_URL` / `ADMIN_URL` from the environment, never to anyth
 - Suspended riders keep read access and can manage their own account; every write answers 403 `account_suspended`. Deactivated riders cannot sign in. Suspended or deactivated staff get the same answer as a wrong password.
 - Rider emails are shown to staff only with `users.emails.view`.
 
-## 7. Abuse limits (per process; TD-19 `shortcut:`)
+## 7. Abuse limits (per process: valid for one API instance only)
+
+**Single-instance limitation:** counters are kept in memory per process (TD-19 `shortcut:`), so running two API instances would double every limit. Shared PostgreSQL storage is planned in `RATE_LIMIT_PLAN.md` and must be in place before any multi-instance deployment.
 
 | Route | Limit | Key |
 |---|---|---|
 | rider and staff sign-in | 5 per minute | email + IP |
 | rider sign-up | 5 per hour | IP |
-| forgot password, reset, invitation acceptance | 5 per 10 minutes | email + IP |
+| forgot password, reset, invitation acceptance | 5 per 10 minutes | email + IP (IP alone for reset and acceptance, whose body has no email) |
 | MFA codes, password confirmation, password change, confirmation resend | 5 per minute | session |
 | everything under `/api` | `RATE_LIMIT_PER_MINUTE` (120) | IP |
 

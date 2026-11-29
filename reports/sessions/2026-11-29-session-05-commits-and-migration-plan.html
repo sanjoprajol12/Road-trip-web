@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Session 5: Commits and Migration Plan</title>
+<style>
+  :root { --page:#ffffff; --surface:#f5f6f7; --line:#e1e4e8; --ink:#16181b; --muted:#575c63; --success:#2f6b3d; --warning:#8a5a00; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--page); color:var(--ink); font:16px/1.55 system-ui, sans-serif; }
+  main { max-width:56rem; margin:0 auto; padding:32px 16px 64px; }
+  h1 { font-size:2rem; line-height:1.15; margin:0 0 4px; }
+  h2 { font-size:1.25rem; margin:40px 0 12px; padding-top:16px; border-top:1px solid var(--line); }
+  .meta { color:var(--muted); margin:0 0 24px; }
+  table { width:100%; border-collapse:collapse; font-size:.9375rem; }
+  th, td { text-align:left; vertical-align:top; padding:8px 12px; border-bottom:1px solid var(--line); }
+  th { font-size:.75rem; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); background:var(--surface); }
+  code { font-size:.875em; }
+  .ok { color:var(--success); font-weight:600; }
+  .warn { color:var(--warning); font-weight:600; }
+  ul, ol { padding-left:20px; }
+  @media (max-width: 640px) { table, thead, tbody, tr, th, td { display:block; } thead { display:none; } td { border:0; padding:4px 12px; } tr { border-bottom:1px solid var(--line); padding:8px 0; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Session 5: Commits and Migration Plan</h1>
+  <p class="meta">My Ride Nepal (Node rebuild) · <time datetime="2026-11-29">29 November 2026</time> · S1 local commits, Q-29, repository migration plan, security follow-ups</p>
+
+  <h2>Objective</h2>
+  <p>Create the three local commits the owner approved, after reviewing every file and verifying clean copies; record the owner's decision for one parent repository and plan the migration without executing it; plan the remediation of the staff MFA first-enrolment risk and shared rate-limit storage. No push, no remote change, no migration.</p>
+
+  <h2>Local commits (not pushed)</h2>
+  <table>
+    <thead><tr><th>Repository</th><th>Commit</th><th>Contents</th><th>State</th></tr></thead>
+    <tbody>
+      <tr><td>backend</td><td><code>ee8e92c</code></td><td>S1 rider and staff authentication: 56 files (code, migrations 0004–0005, tests, docs, session 4 report)</td><td><code>develop</code>, 1 ahead of <code>origin/develop</code> bf09f0d</td></tr>
+      <tr><td>frontend</td><td><code>04d4830</code></td><td><code>.gitignore</code> rule <code>/api/</code>, plus <code>src/lib/api/client.ts</code> and the generated <code>schema.d.ts</code> it had hidden</td><td>1 ahead of 95a9217</td></tr>
+      <tr><td>admin</td><td><code>669c959</code></td><td>the same change</td><td>1 ahead of 2e24dc3</td></tr>
+    </tbody>
+  </table>
+  <p>Left out on purpose and still uncommitted: the one-line <code>MFA_ENCRYPTION_KEY</code> addition to each web app's CI file, which the owner did not include in the approved scope.</p>
+
+  <h2>Tests performed</h2>
+  <table>
+    <thead><tr><th>Check</th><th>Result</th></tr></thead>
+    <tbody>
+      <tr><td>Review of every changed file; scan for focused or skipped tests and debug output</td><td class="ok">nothing unintended</td></tr>
+      <tr><td>Secrets in the three commits (real local values), <code>.env</code> files, build output</td><td class="ok">none</td></tr>
+      <tr><td>Fresh clone of each commit: <code>npm ci && npm run check</code></td><td class="ok">backend 111 tests; frontend 3 and build; admin 3 and build; production audit 0</td></tr>
+      <tr><td>API client tracked in Git</td><td class="ok"><code>src/lib/api/client.ts</code> and <code>schema.d.ts</code> in both web apps</td></tr>
+      <tr><td>WebKit</td><td class="warn">not verified (system libraries need the owner's sudo)</td></tr>
+      <tr><td>GitHub CI</td><td class="warn">not verified (never observed; nothing pushed)</td></tr>
+      <tr><td>Live Pwned Passwords service</td><td class="warn">not verified (stand-in only)</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Decisions recorded</h2>
+  <ul>
+    <li><strong>Q-29 / TD-26:</strong> one parent Git repository with independent <code>backend/</code>, <code>frontend/</code> and <code>admin/</code>; no workspaces, no shared package, HTTP API only. TD-01 marked superseded for its repository part, with the reason the discrepancy arose.</li>
+    <li>Admin commit 8a8c7f5 keeps its published trailer; no history rewrite.</li>
+    <li>Roadmap: stage R0 (repository consolidation) before the S1 screens.</li>
+  </ul>
+
+  <h2>Migration plan (proposed, not executed)</h2>
+  <p><code>docs/architecture/REPOSITORY_MIGRATION_PLAN.md</code>. A new parent repository, built by moving each repository's history into its folder with one ordinary commit and merging the three, so every existing commit keeps its hash. Legacy Laravel branches are kept as <code>legacy/*</code>, import points tagged, the old repositories never deleted (archived later, reversibly). Eight gates, each with the owner's approval; the owner runs every push; a rehearsal from fresh clones comes first. Rollback at every gate is "stop using the new copy": nothing in the existing repositories or folder is changed.</p>
+
+  <h2>Security follow-ups (planned, not implemented)</h2>
+  <ul>
+    <li><strong>Staff MFA first enrolment:</strong> today an account cannot be used before enrolment, but whoever knows the password of a never-enrolled account can enrol first. Remediation: enrolment only through a 15-minute single-use credential from the invitation, the console or an administrator reset; a password-only sign-in of a never-enrolled account gets no session. Seven tests defined. Limitation stays documented until those pass.</li>
+    <li><strong>Rate limits:</strong> valid for one API instance only; PostgreSQL counters (UNLOGGED table, a store of about 60 lines, clean-up job) before any multi-instance deployment, with five tests defined.</li>
+  </ul>
+
+  <h2>Next steps</h2>
+  <ol>
+    <li>Owner reviews and approves the migration plan (G1) and names the parent repository.</li>
+    <li>Rehearsal and verification in a scratch folder (G2), reported.</li>
+    <li>Owner creates the empty repository; build, owner push, CI, folder switch (G3–G7).</li>
+    <li>Then the MFA enrolment remediation with the S1 admin screens, and the S1 frontend screens.</li>
+  </ol>
+</main>
+</body>
+</html>

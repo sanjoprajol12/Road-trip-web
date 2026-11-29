@@ -23,12 +23,12 @@ Status: **approved** (2026-11-27). The owner answered Q-01, Q-02, Q-20 and Q-22 
 | # | Task | Done when |
 |---|---|---|
 | 3.0 | Verify every Phase 3 dependency (maintenance, licence, security, compatibility) | done 2026-11-27: TD-24; `npm audit` after each install |
-| 3.1 | One git repository per project (backend → Road-trip-web, frontend → Road-trip-front, admin → Road-trip-admin, branch `develop`); docs in the backend repository; **no root `package.json`** (owner direction 2026-11-27) | first commit pushed to each repository's `develop` |
+| 3.1 | *(Superseded by TD-26 on 2026-11-29: one parent repository; migration in R0.)* One git repository per project (backend → Road-trip-web, frontend → Road-trip-front, admin → Road-trip-admin, branch `develop`); docs in the backend repository; **no root `package.json`** (owner direction 2026-11-27) | first commit pushed to each repository's `develop` |
 | 3.2 | Local infrastructure owned by the backend (`backend/scripts/dev-infra.sh`, `backend/database/init.sh`): `postgis/postgis:18` on 5442 with `myridenepal_dev`, `_test`, `_e2e` and the roles `mrn_owner` / `mrn_app`; Mailpit on 8035/1035 | done with `scripts/dev-infra.sh` (no Compose plugin on this machine, TD-23); runs next to the old project's containers |
 | 3.3 | `backend/`: Express 5 + TS strict + ESM, env schema, pino, helmet, error handler, request id, `/health/live` and `/health/ready`, Drizzle client, Vitest + Supertest, ESLint + Prettier, `.env.example`, README | `npm run dev`, `npm test`, `npm run build`, `npm start` all work; the readiness endpoint reports the database |
 | 3.4 | `frontend/`: Vite + React 19 + TS strict, React Router, TanStack Query, Tailwind v4 with the design tokens, fonts, `/api` proxy, Vitest + RTL, ESLint (jsx-a11y), Playwright config, `.env.example`, README | dev, test, build and preview work; one page renders a live `/health` result (real data, not a placeholder) |
 | 3.5 | `admin/`: the same set-up, its own port, the staff layout shell | as for the frontend |
-| 3.6 | CI: `.github/workflows/ci.yml` in each repository running its `npm run check`; the web apps' workflows also start an API from the backend repository and run their browser tests against it over HTTP | each repository's `npm run check` passes locally; workflow files parse; GitHub runs after the first push |
+| 3.6 | *(Moves to root workflows in R0.)* CI: `.github/workflows/ci.yml` in each repository running its `npm run check`; the web apps' workflows also start an API from the backend repository and run their browser tests against it over HTTP | each repository's `npm run check` passes locally; workflow files parse; GitHub runs after the first push |
 | 3.7 | Playwright browsers installed, including WebKit system libraries (needs `sudo`, so the owner runs one command) | a smoke E2E runs in Chromium, Firefox and WebKit |
 | 3.8 | Independence check: stop any one app and the others keep working | written in the session report |
 
@@ -57,11 +57,24 @@ Status: **approved** (2026-11-27). The owner answered Q-01, Q-02, Q-20 and Q-22 
 
 ---
 
+## R0: Repository consolidation (S): **rehearsal approved (2026-11-29); actual migration not approved**
+
+Owner decision Q-29 / TD-26 (2026-11-29): one parent repository with three independent applications. Plan, gates and rollback: `REPOSITORY_MIGRATION_PLAN.md`. **Sequence:** S1 backend is done and committed locally in the three current repositories; R0 runs next (after approval); the S1 frontend and admin screens start only after R0 is executed and its CI is green, so they are built and committed once, in the final layout.
+
+| # | Task | Done when |
+|---|---|---|
+| R0.1 | Owner names the parent repository and approves the rehearsal (gate G1, partial) | done 2026-11-29: name `my-ride-nepal` (not created); rehearsal only |
+| R0.2 | Rehearsal from disposable fresh clones, with the full verification (G2) | every check in the plan's §6 passes; script and results in the session report; then **stop for the owner's approval of the actual migration** |
+| R0.3 | Owner creates the empty repository (G3); Claude builds the real parent repository in a new folder (G4) | §6 passes in the new folder |
+| R0.4 | Owner pushes with plain pushes (G5); the three workflows run (G6) | CI observed green |
+| R0.5 | Owner switches the working folder (G7); old repositories archived later, never deleted (G8) | handoff and CLAUDE.md updated |
+
 ## Phase 5–7: Product stages (vertical slices)
 
 | Stage | Scope (inventory rows) | Needs answers | Size |
 |---|---|---|---|
 | **S1 Identity and access** | J2–J4, G1, G2, G3, G4, G15, G16, G18, G20, SA-1…SA-11, P1–P11, login activity, sessions; admin: sign-in, staff, roles, riders, audit log; frontend: sign-up, sign-in, reset, account, profile, sessions | Q-02, Q-17, Q-27 (decided 2026-11-29) | XL |
+|  | **Mandatory gates (owner, 2026-11-29):** (1) the staff MFA first-enrolment remediation (`STAFF_MFA_ENROLMENT_REMEDIATION.md`) is implemented and its seven tests pass **before any real staff account is created**; (2) shared PostgreSQL rate-limit counters (`RATE_LIMIT_PLAN.md`) are implemented and their five tests pass **before any multi-instance deployment**. Neither is done. | | |
 |  | **Status 2026-11-29:** backend authentication lifecycle built and tested (rider and staff sign-in, MFA, recovery, confirmation, sessions, CSRF, suspension, invitations, roles assignment, audit; `ACCOUNT_AND_SESSION_POLICY.md`). **Remaining in S1:** frontend and admin screens (with the Q-17 message catalogues), role create/edit (P2), public rider profile, rider-link, admin overview | | |
 | **S2 Settings and media** | S1–S4, S8, S9, S12, CM12; maintenance mode and preview token; public `/site` | Q-13 (interface only) | L |
 | **S3 Verification claims** | G5–G14, D2, D3 | Q-11 | M |

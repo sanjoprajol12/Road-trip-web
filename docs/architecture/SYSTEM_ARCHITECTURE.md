@@ -60,7 +60,7 @@ Destination ──< Route ──< Segment ──< Observation (road report, serv
 | Talks to | PostgreSQL, SMTP, storage, providers | backend via `/api` proxy | backend via `/api` proxy |
 | Deploys as | a Node service + a worker process | static files + proxy rule | static files + proxy rule |
 
-Each has its own `package.json`, `package-lock.json`, `tsconfig.json`, `.env.example`, lint, tests, build and README. Stopping one never stops another. A frontend whose API is down shows its error states, not a blank page.
+Each has its own `package.json`, `package-lock.json`, `tsconfig.json`, `.env.example`, lint, tests, build and README. Stopping one never stops another. Today they are three separate Git repositories. The owner approved moving them into **one parent Git repository** (TD-26, 2026-11-29) as `backend/`, `frontend/` and `admin/`; the migration (`REPOSITORY_MIGRATION_PLAN.md`) is **not executed yet**. In either layout there is no root `package.json`, no workspace and no shared package: three independent applications. A frontend whose API is down shows its error states, not a blank page.
 
 ## 4. Backend structure
 
@@ -170,7 +170,7 @@ src/
 
 - **Backend:** one Node process for HTTP and one for the worker, behind HTTPS. Migrations run as a separate deploy step with the owner role. Health endpoints for the host's checks.
 - **Frontends:** static `dist/` folders on any static host or CDN, with a rewrite of `/api/*` to the backend and an SPA fallback to `index.html`. Each has its own security headers.
-- **Scaling path:** add backend instances behind the proxy after moving rate limits to PostgreSQL (TD-19). Sessions, jobs and files are already shared through PostgreSQL and object storage. Nothing needs Redis until measurements show it.
+- **Scaling path:** the API runs as **one instance** until rate limits move to shared storage: today's counters are per process, so a second instance would double every limit (TD-19, `RATE_LIMIT_PLAN.md` in `docs/security/`). Then add backend instances behind the proxy. Sessions, jobs and files are already shared through PostgreSQL and object storage. Nothing needs Redis until measurements show it.
 
 ## 9. What is deliberately not here
 
