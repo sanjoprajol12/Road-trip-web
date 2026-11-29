@@ -17,6 +17,8 @@ Status: **approved** direction (2026-11-27). This is a design, not a claim that 
 
 ## 2. Authentication
 
+The rules in force, with the code and test for each, are in `ACCOUNT_AND_SESSION_POLICY.md` (S1, 2026-11-29). This section keeps the design reasoning.
+
 ### 2.1 Two audiences (confirmed by the owner, Q-02)
 
 | | Rider | Staff |
@@ -24,9 +26,9 @@ Status: **approved** direction (2026-11-27). This is a design, not a claim that 
 | Accounts | `users` | `staff_accounts` |
 | Sign-up | public (if the registration setting is open) | none; invitation or a server console command only |
 | Cookie | `mrn_session` | `mrn_staff_session` (path `/api/v1/admin`) |
-| Idle / absolute lifetime | 120 min / 7 days (Q-27) | 60 min / 12 h |
-| Password minimum | 10 (Q-27) | 12 |
-| MFA | no | TOTP + recovery codes (Q-03, S14) |
+| Idle / absolute lifetime | 30 min / 30 days (Q-27) | 15 min / 8 h (Q-27) |
+| Password length | 12–128 (Q-27) | 12–128 (Q-27) |
+| MFA | optional, offered later (Q-27) | **required**: TOTP + recovery codes, enrolled at the first sign-in (Q-27, built in S1) |
 | Reset link goes to | the frontend origin | the admin origin |
 
 The session middleware picks the audience **by path**: `/api/v1/admin/*` reads only the staff cookie and table, and everything else reads only the rider cookie and table. A rider's credentials or cookie can never reach a staff route (SA-7, tested).
@@ -34,15 +36,15 @@ The session middleware picks the audience **by path**: `/api/v1/admin/*` reads o
 ### 2.2 Sessions (TD-06)
 
 - Token: 32 random bytes (`crypto.randomBytes`), base64url. The cookie holds the token; the database holds `sha256(token)`. A database leak does not reveal usable sessions.
-- Cookie flags: `HttpOnly; Secure; SameSite=Lax; Path=…`, host-only (no `Domain`). `Secure` is off only on `localhost`.
-- The session id is created fresh at sign-in (no fixation); the CSRF token is rotated with it.
+- Cookie flags: `HttpOnly; SameSite=Strict; Path=…`, host-only (no `Domain`), `Secure` whenever the web apps are served over HTTPS. Strict (not Lax, as TD-06 first said) works because the web apps call the API only with same-origin `fetch` (TD-25).
+- The session id is created fresh at sign-in (no fixation) and rotated after the MFA step, email confirmation and a password change. The CSRF token is derived from the session token, so it rotates with it (TD-25).
 - Every request checks the idle and absolute expiry and the account status. A suspended, deactivated or deletion-scheduled account fails on the next request (G18).
 - All of an account's sessions end on password change or reset, suspension, deactivation, role change (staff), or "sign out everywhere".
 
 ### 2.3 Passwords
 
 - Argon2id (`@node-rs/argon2`, OWASP parameters: m=19 MiB, t=2, p=1, revisited on the real host).
-- Length is the rule (no composition rules), max 128. A check against known-breached passwords through the k-anonymity range API is proposed under Q-25/Q-27, and would be the only external call in sign-up.
+- Length is the rule (no composition rules), 12–128. New passwords are checked against Pwned Passwords through the k-anonymity range API (Q-27), the only external call in sign-up; it fails open.
 - Unknown email and wrong password give the same answer and take similar time (a dummy hash is verified for unknown emails).
 
 ### 2.4 Email confirmation and password reset
@@ -55,9 +57,9 @@ The session middleware picks the audience **by path**: `/api/v1/admin/*` reads o
 
 Changing the password, privilege changes (roles, invitations), deleting the account and exporting data need the password re-entered within the last 10 minutes (`confirmed_at` on the session). Without it the answer is 403 `password_confirmation_required`, which the UI turns into a password prompt.
 
-### 2.6 Staff MFA (S14, Q-03)
+### 2.6 Staff MFA (Q-27, built in S1)
 
-TOTP (RFC 6238) with an encrypted secret, 10 single-use recovery codes (hashed), and an enrolment grace period if mandatory. Audited: enrolment, a recovery code used, an administrator reset. Built in S14; the staff session design in S1 already has an `mfa_verified_at` slot, so nothing needs rework.
+TOTP (RFC 6238) with an AES-256-GCM encrypted secret, 10 single-use recovery codes (hashed), required for every staff member with enrolment at the first sign-in (no grace period). A staff session stays "MFA pending" (10 minutes at most, accepted only by `/api/v1/admin/auth/*`) until the code is checked. Audited: enrolment, a recovery code used, a reset.
 
 ### 2.7 Login activity
 

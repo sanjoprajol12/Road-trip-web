@@ -1,6 +1,6 @@
 # Requirements Inventory
 
-Date: 2026-11-27 (session 1, discovery). Nothing is built yet: every row is **not started** and **not tested**.
+Date: 2026-11-27 (session 1, discovery); Impl and Test columns updated as stages finish (last: S1 backend, 2026-11-29). A row is done only when both are filled and the test ran.
 
 ## Where these requirements come from
 
@@ -250,13 +250,13 @@ Backend: rider auth, staff auth, sessions, verification claims. Frontend: sign-u
 
 | ID | Requirement and expected behaviour | Roles | Depends | Stage | Impl | Test |
 |---|---|---|---|---|---|---|
-| J2 | Rider sign-up (name, email, password); confirmation email; the same answer whether or not the email exists | G | — | S1 | — | — |
-| J3 | Profile: display name, unique username, home city, bio; email never shown publicly | R | J2 | S1 | — | — |
-| J4 | Forgot / reset password: generic answer, single-use expiring token, all sessions end | G | J2 | S1 | — | — |
+| J2 | Rider sign-up (name, email, password); confirmation email; the same answer whether or not the email exists | G | — | S1 | `src/modules/auth/rider.routes.ts` register, email verify/resend | `tests/auth-rider.test.ts` registration, email confirmation |
+| J3 | Profile: display name, unique username, home city, bio; email never shown publicly | R | J2 | S1 | partial: `src/modules/auth/rider.routes.ts` `/me/profile` (display name, unique username, home city, bio, locale); public profile page not built | `tests/auth-rider.test.ts` "updates the profile" |
+| J4 | Forgot / reset password: generic answer, single-use expiring token, all sessions end | G | J2 | S1 | `src/modules/auth/rider.routes.ts` forgot/reset (generic answer, 30-min single-use token, all sessions end) | `tests/auth-rider.test.ts` password recovery |
 | G1 | Guests read published content without an account | G | — | S1 | — | — |
-| G2 | Writes need a signed-in rider with a confirmed email who is not suspended or deactivated | R | J2 | S1 | — | — |
-| G3 | Moderator permissions (default role) | MOD | P1 | S1 | — | — |
-| G4 | Administrator permissions (every permission, including future ones) | ADM | P1 | S1 | — | — |
+| G2 | Writes need a signed-in rider with a confirmed email who is not suspended or deactivated | R | J2 | S1 | `src/http/api.ts` `rider-write` guard + session status (S1) | `tests/auth-rider.test.ts` "lets an unconfirmed rider read but not write"; `tests/auth-staff.test.ts` rider suspension |
+| G3 | Moderator permissions (default role) | MOD | P1 | S1 | migration 0005 (moderator role) | `tests/auth-staff.test.ts` (moderator can suspend, cannot reinstate or read audit) |
+| G4 | Administrator permissions (every permission, including future ones) | ADM | P1 | S1 | `staffCan` (admin = every permission) + migration 0005 | `tests/route-registry.test.ts`; `tests/auth-staff.test.ts` |
 | G5 | Verified trip contributor status | R, MOD | G9 | S3 | — | — |
 | G6 | Expert verification per field: mechanical, medical, road safety | R, ADM | G9 | S3 | — | — |
 | G7 | Verified event organizer status | R, ADM | G9 | S3 | — | — |
@@ -268,11 +268,11 @@ Backend: rider auth, staff auth, sessions, verification claims. Frontend: sign-u
 | G13 | Nobody reviews their own claim, contribution, guide or place suggestion | ST | Q-02 | S3 | — | — |
 | G14 | Riders never see who reviewed them | R | G10 | S3 | — | — |
 | G15 | Every protected endpoint authorizes on the server; a test fails if any route is unclassified | all | — | F | `src/http/api.ts` (route registry, classification at startup) | `tests/route-registry.test.ts` |
-| G16 | The last active administrator cannot lose the role or be deactivated (row lock) | ADM | P1 | S1 | — | — |
+| G16 | The last active administrator cannot lose the role or be deactivated (row lock) | ADM | P1 | S1 | `src/modules/admin/accounts.service.ts` `assertNotLastAdmin` (admin role row lock) | `tests/auth-staff.test.ts` "keeps the last active administrator, even under concurrent changes" |
 | G17 | Private trips and private events are restricted at the API | all | — | S9, S10 | — | — |
-| G18 | Account suspension with a reason; the rider's sessions end | ST | — | S1 | — | — |
+| G18 | Account suspension with a reason; the rider's sessions end | ST | — | S1 | `src/modules/admin/accounts.routes.ts` riders suspend/reinstate (reason, sessions end) | `tests/auth-staff.test.ts` "suspends a rider" |
 | G19 | Account deletion and data export (rules: Q-04) | R | — | S13 | — | — |
-| G20 | Role changes need password re-confirmation | ADM | P1 | S1 | — | — |
+| G20 | Role changes need password re-confirmation | ADM | P1 | S1 | `recentPassword` on role, status, invitation and MFA-reset routes | `tests/auth-staff.test.ts` "invites with a recent password" |
 | — | Sign out of other sessions; list active sessions | R | — | S1 | — | — |
 | — | Change password (current password required) | R | — | S1 | — | — |
 | — | Login activity visible to the account holder (MB §6) | R, ST | — | S1 | — | — |
@@ -283,35 +283,35 @@ Confirmed by the owner on 2026-11-27: riders register publicly; staff have a sep
 
 | ID | Requirement and expected behaviour | Roles | Depends | Stage | Impl | Test |
 |---|---|---|---|---|---|---|
-| SA-1 | Separate sign-in screens and endpoints for riders and staff | — | — | S1 | — | — |
-| SA-2 | Separate authorization: staff endpoints accept only staff sessions; rider endpoints only rider sessions | — | — | S1 | — | — |
-| SA-3 | Staff accounts are created only by invitation or a server console command | ADM | — | S1 | — | — |
-| SA-4 | No public staff registration route | — | — | S1 | — | — |
-| SA-5 | Registration ignores extra fields; no privilege escalation by request manipulation | — | — | S1 | — | — |
-| SA-6 | No frontend-only authorization | — | — | S1 | — | — |
-| SA-7 | Rider credentials never grant staff access | — | — | S1 | — | — |
-| SA-8 | Separate staff sessions: own cookie, shorter idle and absolute lifetime, logout, sign out everywhere | — | — | S1 | — | — |
-| SA-9 | Separate staff password reset; tokens never cross audiences | — | — | S1 | — | — |
-| SA-10 | CSRF protection on every state-changing request; CORS closed by default | — | — | F | partial: origin check and closed CORS; session-bound CSRF token in S1 | `tests/security.test.ts` |
-| SA-11 | Tests prove a rider cannot authenticate as staff | — | — | S1 | — | — |
+| SA-1 | Separate sign-in screens and endpoints for riders and staff | — | — | S1 | `src/modules/auth/rider.routes.ts`, `src/modules/auth/staff-auth.routes.ts` | `tests/auth-rider.test.ts` audience separation |
+| SA-2 | Separate authorization: staff endpoints accept only staff sessions; rider endpoints only rider sessions | — | — | S1 | `src/modules/auth/sessions.ts` audience by path | `tests/auth-rider.test.ts` audience separation; `tests/auth-staff.test.ts` staff sessions |
+| SA-3 | Staff accounts are created only by invitation or a server console command | ADM | — | S1 | `src/modules/auth/staff-auth.routes.ts` invitations/accept; `npm run staff` (`src/cli/staff.ts`) | `tests/auth-staff.test.ts` invitations |
+| SA-4 | No public staff registration route | — | — | S1 | no route exists (registry) | `tests/auth-staff.test.ts` "has no public staff registration route" |
+| SA-5 | Registration ignores extra fields; no privilege escalation by request manipulation | — | — | S1 | Zod body schemas strip unknown fields | `tests/auth-rider.test.ts` "ignores privilege fields" |
+| SA-6 | No frontend-only authorization | — | — | S1 | every check in the API; the session state lists permissions only for navigation | `tests/auth-staff.test.ts` |
+| SA-7 | Rider credentials never grant staff access | — | — | S1 | separate tables, cookies and sign-in routes | `tests/auth-rider.test.ts` "never lets rider credentials or a rider session reach staff routes" |
+| SA-8 | Separate staff sessions: own cookie, shorter idle and absolute lifetime, logout, sign out everywhere | — | — | S1 | `SESSION_POLICY.staff` (own cookie, 15 min / 8 h), logout, revoke | `tests/auth-staff.test.ts` staff sessions |
+| SA-9 | Separate staff password reset; tokens never cross audiences | — | — | S1 | `staff_tokens` table; reset links to ADMIN_URL | `tests/auth-staff.test.ts` "never accepts a rider reset token at the staff endpoint" |
+| SA-10 | CSRF protection on every state-changing request; CORS closed by default | — | — | F | origin check + session-bound CSRF token (`csrfCheck`) + SameSite=Strict | `tests/security.test.ts`; `tests/auth-rider.test.ts` CSRF token; `tests/auth-staff.test.ts` |
+| SA-11 | Tests prove a rider cannot authenticate as staff | — | — | S1 | as SA-7 | `tests/auth-rider.test.ts`; `tests/auth-staff.test.ts` |
 | — | Explicit, audited link between a staff account and its holder's rider account (only feeds the no-self-review rule) | ST | G13 | S1 | — | — |
 
 ## 12. Staff users, roles and permissions (N3)
 
 | ID | Requirement and expected behaviour | Roles | Depends | Stage | Impl | Test |
 |---|---|---|---|---|---|---|
-| P1 | Permissions at module and action level (view, create, edit, delete, publish, approve, manage), from a code registry | ADM | — | S1 | — | — |
-| P2 | Create roles and assign permissions; nobody can grant a permission they lack; built-in roles protected | ADM | P1 | S1 | — | — |
-| P3 | Several roles per staff member; rights add up | ADM | P1 | S1 | — | — |
-| P4 | Staff invitations: hashed single-use token, 72 h, password confirmation to send | ADM | — | S1 | — | — |
-| P5 | Activate, deactivate and suspend staff, never yourself | ADM | — | S1 | — | — |
-| P6 | Admin-triggered password reset sends a link; the admin never sees or sets the password | ADM | — | S1 | — | — |
-| P7 | Admin revokes a person's sessions | ADM | — | S1 | — | — |
-| P8 | Last-administrator protection (same as G16) | ADM | — | S1 | — | — |
-| P9 | Audit log entries for every account, role and permission action | SYS | H7 | S1 | — | — |
+| P1 | Permissions at module and action level (view, create, edit, delete, publish, approve, manage), from a code registry | ADM | — | S1 | partial: code registry + `role_permissions`; role editing not built | `tests/auth-staff.test.ts` |
+| P2 | Create roles and assign permissions; nobody can grant a permission they lack; built-in roles protected | ADM | P1 | S1 | partial: grant rule (`assertCanGrant`); creating and editing roles not built | `tests/auth-staff.test.ts` "never lets anyone grant what they do not hold" |
+| P3 | Several roles per staff member; rights add up | ADM | P1 | S1 | `staffPermissions` (union of all roles) | `tests/auth-staff.test.ts` (invited moderator + extra role) |
+| P4 | Staff invitations: hashed single-use token, 72 h, password confirmation to send | ADM | — | S1 | `src/modules/admin/accounts.routes.ts` invitations (hashed, 72 h, single use, recent password) | `tests/auth-staff.test.ts` invitations |
+| P5 | Activate, deactivate and suspend staff, never yourself | ADM | — | S1 | `src/modules/admin/accounts.routes.ts` staff status (never yourself) | `tests/auth-staff.test.ts` "never acts on your own account", staff suspension |
+| P6 | Admin-triggered password reset sends a link; the admin never sees or sets the password | ADM | — | S1 | `src/modules/admin/accounts.routes.ts` `/admin/staff/:id/password-reset` | `tests/auth-staff.test.ts` "lets an authorised colleague send a reset link" |
+| P7 | Admin revokes a person's sessions | ADM | — | S1 | `src/modules/admin/accounts.routes.ts` staff and rider `sessions/revoke` | `tests/auth-staff.test.ts` revoke tests |
+| P8 | Last-administrator protection (same as G16) | ADM | — | S1 | as G16 | `tests/auth-staff.test.ts` |
+| P9 | Audit log entries for every account, role and permission action | SYS | H7 | S1 | `audit()` in every account, role and session action (list: ACCOUNT_AND_SESSION_POLICY §8) | `tests/auth-rider.test.ts`; `tests/auth-staff.test.ts` |
 | P10 | Staff roles stay separate from rider verification; no verification ever grants a staff permission | — | — | S1 | — | — |
-| P11 | Enforced in backend middleware and service checks; tested at the API level | — | — | S1 | — | — |
-| P12 | Staff MFA: authenticator app with recovery codes (mandatory or optional: Q-03) | ST | Q-03 | S14 | — | — |
+| P11 | Enforced in backend middleware and service checks; tested at the API level | — | — | S1 | route guards + service checks | `tests/auth-staff.test.ts` |
+| P12 | Staff MFA: authenticator app with recovery codes (required: Q-27) | ST | Q-03 | S1 | `src/modules/auth/staff-auth.routes.ts` MFA setup/enable/verify, recovery codes; required (Q-27), built in S1 | `tests/auth-units.test.ts` TOTP; `tests/auth-staff.test.ts` staff MFA |
 | — | Audit log viewer with filters (`audit.view`) | ST | H7 | S1 | — | — |
 
 ## 13. Site settings (N1)

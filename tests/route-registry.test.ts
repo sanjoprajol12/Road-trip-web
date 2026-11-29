@@ -8,7 +8,7 @@ import { ApiRegistry } from '../src/http/api.js';
 import { errorHandler, notFound } from '../src/middleware/errors.js';
 import { buildTestApp } from './helpers.js';
 
-// A test-only app: the X-Test-Identity header stands in for the session middleware that arrives in S1.
+// A test-only app: the X-Test-Identity header stands in for the session middleware (tested in tests/auth-*.test.ts).
 function appWith(register: (api: ApiRegistry) => void) {
   const api = new ApiRegistry();
   register(api);
@@ -31,6 +31,7 @@ const staff = (permissions: Permission[], isAdmin = false) => ({
   kind: 'staff',
   staffId: 's1',
   isAdmin,
+  mfaVerified: true,
   permissions: [],
   // Sets do not survive JSON; rebuilt below.
   _p: permissions,
@@ -77,6 +78,14 @@ describe('route classification is enforced at startup', () => {
   });
   it('refuses rider or public routes under /api/v1/admin', () => {
     expect(define({ access: 'rider', path: '/api/v1/admin/x' })).toThrow(/only staff routes/);
+    expect(define({ access: 'public', path: '/api/v1/admin/x' })).toThrow(/only staff routes/);
+    expect(define({ access: 'rider', path: '/api/v1/admin/auth/x' })).toThrow(/only staff routes/);
+  });
+  it('allows public and staff-account routes only under /api/v1/admin/auth/', () => {
+    expect(define({ access: 'public', path: '/api/v1/admin/auth/x' })).not.toThrow();
+    expect(define({ access: 'staff-account', path: '/api/v1/admin/auth/x' })).not.toThrow();
+    expect(define({ access: 'staff-account', path: '/api/v1/admin/x' })).toThrow(/staff-account routes live/);
+    expect(define({ access: 'staff-account', path: '/api/v1/me/x' })).toThrow(/staff-account routes live/);
   });
   it('refuses a permission on a non-staff route', () => {
     expect(define({ permission: 'audit.view' })).toThrow(/only staff routes take a permission/);
@@ -135,7 +144,10 @@ describe('guards', () => {
     await request(app).get('/api/v1/me').expect(401);
     await request(app)
       .get('/api/v1/me')
-      .set('x-test-identity', as({ kind: 'staff', staffId: 's', isAdmin: true, permissions: [] }))
+      .set(
+        'x-test-identity',
+        as({ kind: 'staff', staffId: 's', isAdmin: true, mfaVerified: true, permissions: [] }),
+      )
       .expect(401);
     await request(app).get('/api/v1/me').set('x-test-identity', rider()).expect(200);
   });
@@ -242,6 +254,11 @@ describe('the real application', () => {
 
   it('classifies every registered route', () => {
     for (const r of app.api.routes)
-      expect(['system', 'public', 'rider', 'rider-write', 'staff']).toContain(r.access);
+      expect(['system', 'public', 'rider', 'rider-write', 'staff-account', 'staff']).toContain(r.access);
+  });
+
+  it('keeps every unauthenticated or permission-free /admin route inside /admin/auth/', () => {
+    for (const r of app.api.routes.filter((r) => r.path.startsWith('/api/v1/admin/') && r.access !== 'staff'))
+      expect(r.path).toMatch(/^\/api\/v1\/admin\/auth\//);
   });
 });

@@ -17,3 +17,7 @@ export function createDatabase(connectionString: string) {
 }
 
 export type Database = ReturnType<typeof createDatabase>;
+
+/** A Drizzle handle or a transaction on it: services accept either, so callers choose the transaction. */
+type Orm = ReturnType<typeof orm>;
+export type Db = Orm | Parameters<Parameters<Orm['transaction']>[0]>[0];

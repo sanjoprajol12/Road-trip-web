@@ -242,4 +242,22 @@ Versions are pinned **exactly** in the backend (`save-exact`) and with `^` in th
 
 **pg-boss and least privilege:** its schema is installed by migration `0003_pgboss` from `getConstructionPlans('pgboss')` (outer BEGIN/COMMIT removed so it runs in the migration transaction). The app connects with `migrate: false`, `createSchema: false` and `reindex: false` (REINDEX needs ownership). Queues are created non-partitioned, which is plain DML. Upgrading pg-boss needs a migration generated with `getMigrationPlans()`.
 
+**S1 install (2026-11-29), re-checked against the registry on install day:** `@node-rs/argon2` 2.2.2 (MIT, last release 2026-10, prebuilt binaries for 13 platforms as optional dependencies, no install scripts, no runtime dependencies). `npm audit --omit=dev` 0 after install. No other package: TOTP, AES-GCM, tokens and cookie reading use `node:crypto` and a few lines of our own (TD-25).
+
 npm 12 blocks dependency install scripts by default; esbuild's postinstall was blocked, and nothing needed it (verified: tsx, Vite and Vitest run). Approve install scripts only per package, after reading them.
+
+## TD-25 Accounts and sessions as built in S1 (2026-11-29)
+
+Applies Q-17 and Q-27. Where it differs from an earlier entry, this entry wins; the earlier text stays as written.
+
+- **`SameSite=Strict`, not Lax (changes TD-06).** The web apps call the API only through same-origin `fetch`, so no cross-site request ever needs the cookie. Strict also covers top-level cross-site navigations that Lax lets through.
+- **CSRF token derived, not stored (changes DATABASE_DESIGN §3.1 `csrf_token_hash`).** `HMAC-SHA256(key = session token, "csrf")`: bound to the session, rotates with it, no column, nothing to leak. Checked on every unsafe request that carries a session (TD-09 layer 1 stays).
+- **Two-step staff sign-in.** The password creates a 10-minute "MFA pending" session; only `staff-account` routes (under `/api/v1/admin/auth/`) accept it. The registry gained that access class; every other `/admin` route still needs a permission, now with MFA done.
+- **TOTP and AES-GCM in our own code (about 120 lines in `src/modules/auth/crypto.ts`)** rather than `otplib` or `speakeasy`: both are small, the algorithm is fixed by RFC 6238, and the RFC test vectors are in the tests. One dependency fewer in the security path.
+- **Pwned Passwords range API** for breached passwords: the owner asked for it (Q-27, 2026-11-29). Only a 5-hex-character SHA-1 prefix is sent, with padding. It fails open after 3 s, so it is a safeguard, not a dependency of sign-up. `BREACHED_PASSWORD_CHECK` switches it off (tests, offline development).
+- **No `permissions` table.** Permission keys live in the code registry; `role_permissions.permission_key` is text checked by the service. A table synced by migrations would duplicate the registry for no runtime benefit. Revisit if roles become editable by staff with free text.
+- **Per-route rate limits** use the same in-memory `express-rate-limit` as TD-19, keyed by email + IP (sign-in, recovery), IP (sign-up) or session (codes). Same `shortcut:` and upgrade path.
+- **Emails are queued** by the API through pg-boss and sent by the worker (TD-16). The API process starts a send-only queue client.
+- **Languages (Q-17):** stable error codes for the web apps to translate; email texts in a per-locale catalogue with English fallback; `users.locale`; no machine translation.
+- **Console command** `npm run staff` (development, through `tsx`) creates the first administrator or clears an authenticator. On a server run the built file: `node --env-file=.env dist/cli/staff.js …`.
+

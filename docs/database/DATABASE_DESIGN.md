@@ -29,6 +29,8 @@ Status: **approved** direction (2026-11-27). Tables are created stage by stage (
 ## 3. Tables by module
 
 ### 3.1 Identity: riders [J2–J4, G1, G2, G18]
+
+**As built (S1, migrations 0004–0005, 2026-11-29):** as below, with these differences (TD-25): no `csrf_token_hash` (the CSRF token is derived from the session token); sessions also hold `created_at`, `last_seen_at`, `confirmed_at` (recent password) and `ip_hmac`; `users` has `locale` (`en`/`ne`, Q-17) and `password_changed_at`; `deletion_scheduled_for` waits for S13; staff accounts have `mfa_last_step` (TOTP replay); there is no `permissions` table (keys live in the code registry); `linked_user_id` waits for the rider-link work. Built-in roles `admin` and `moderator` are seeded by 0005.
 | Table | Purpose and rules |
 |---|---|
 | `users` | rider accounts and public profile. `email` unique; `password_hash`; `email_verified_at`; `display_name` (2–60); `username` unique, CHECK `^[a-z0-9_]{3,30}$`; `home_city`; `bio` (≤ 500); `status` active/suspended/deactivated + `status_reason`; `deletion_scheduled_for` [G19] |

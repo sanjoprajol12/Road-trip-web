@@ -9,7 +9,9 @@ import { isPermission, type Permission } from '../common/authz/permissions.js';
 // the access guard, request validation, response filtering through its schema, and its OpenAPI entry.
 // tests/route-registry.test.ts fails if any Express route bypasses this registry.
 
-export type Access = 'system' | 'public' | 'rider' | 'rider-write' | 'staff';
+// `staff-account`: a signed-in staff member acting on their own sign-in (MFA step, logout, own password),
+// valid before the second factor; only under /api/v1/admin/auth/. `staff`: MFA done + the named permission.
+export type Access = 'system' | 'public' | 'rider' | 'rider-write' | 'staff-account' | 'staff';
 type Method = 'get' | 'post' | 'put' | 'patch' | 'delete';
 type AnyObject = z.ZodObject<z.ZodRawShape>;
 
@@ -33,6 +35,10 @@ export interface RouteDefinition<
   access: Access;
   /** Required for `staff` routes, refused on every other access class. */
   permission?: Permission;
+  /** The password must have been re-entered within the last 10 minutes (SECURITY_ARCHITECTURE §2.5). */
+  recentPassword?: boolean;
+  /** Runs after the guard and before validation, e.g. a per-route rate limit. */
+  before?: RequestHandler[];
   summary: string;
   tag: string;
   params?: P;
@@ -52,6 +58,8 @@ interface StoredRoute {
   path: string;
   access: Access;
   permission?: Permission;
+  recentPassword?: boolean;
+  before?: RequestHandler[];
   summary: string;
   tag: string;
   params?: AnyObject;
@@ -61,6 +69,8 @@ interface StoredRoute {
 }
 
 const ADMIN_PREFIX = '/api/v1/admin/';
+const ADMIN_AUTH_PREFIX = '/api/v1/admin/auth/';
+const RECENT_PASSWORD_MS = 10 * 60_000;
 
 function checkClassification(def: StoredRoute) {
   const where = `${def.method.toUpperCase()} ${def.path}`;
@@ -70,8 +80,13 @@ function checkClassification(def: StoredRoute) {
     if (!def.permission || !isPermission(def.permission))
       throw new Error(`${where}: staff routes must name a registry permission`);
   } else {
-    if (isAdminPath) throw new Error(`${where}: only staff routes may live under ${ADMIN_PREFIX}`);
     if (def.permission) throw new Error(`${where}: only staff routes take a permission`);
+    const staffAuth = def.path.startsWith(ADMIN_AUTH_PREFIX);
+    if (def.access === 'staff-account' && !staffAuth)
+      throw new Error(`${where}: staff-account routes live under ${ADMIN_AUTH_PREFIX}`);
+    // Only staff sign-in routes (public or staff-account) may live under /admin without a permission.
+    if (isAdminPath && !(staffAuth && (def.access === 'public' || def.access === 'staff-account')))
+      throw new Error(`${where}: only staff routes may live under ${ADMIN_PREFIX}`);
   }
   if (def.access !== 'system' && !def.path.startsWith('/api/v1/'))
     throw new Error(`${where}: API routes live under /api/v1/`);
@@ -97,10 +112,19 @@ function guard(def: StoredRoute): RequestHandler | undefined {
           return next(new AppError(403, 'account_suspended', 'This account cannot make changes.'));
         next();
       };
+    case 'staff-account':
+      return (req, _res, next) =>
+        next(
+          req.identity.kind === 'staff'
+            ? undefined
+            : new AppError(401, 'unauthenticated', 'Please sign in to the staff portal.'),
+        );
     case 'staff':
       return (req, _res, next) => {
         if (req.identity.kind !== 'staff')
           return next(new AppError(401, 'unauthenticated', 'Please sign in to the staff portal.'));
+        if (!req.identity.mfaVerified)
+          return next(new AppError(401, 'mfa_required', 'Please complete two-step verification.'));
         if (!staffCan(req.identity, def.permission!))
           return next(new AppError(403, 'forbidden', 'You do not have permission to do this.'));
         next();
@@ -163,7 +187,19 @@ export class ApiRegistry {
       const out = def.response ? def.response.schema.parse(result) : result;
       res.status(def.response?.status ?? 200).json(out);
     };
-    const chain = [guard(stored), handler].filter((h): h is RequestHandler => h !== undefined);
+    const recent: RequestHandler | undefined = def.recentPassword
+      ? (req, _res, next) => {
+          const at = req.auth?.confirmedAt?.getTime() ?? 0;
+          next(
+            Date.now() - at <= RECENT_PASSWORD_MS
+              ? undefined
+              : new AppError(403, 'password_confirmation_required', 'Please confirm your password first.'),
+          );
+        }
+      : undefined;
+    const chain = [guard(stored), recent, ...(def.before ?? []), handler].filter(
+      (h): h is RequestHandler => h !== undefined,
+    );
     this.router[def.method](def.path, ...chain);
   }
 
@@ -185,14 +221,17 @@ export class ApiRegistry {
         },
       };
       if (r.access !== 'public' && r.access !== 'system') responses['401'] = { description: 'Not signed in' };
-      if (r.access === 'staff' || r.access === 'rider-write')
+      if (r.access === 'staff' || r.access === 'rider-write' || r.recentPassword)
         responses['403'] = { description: 'Not allowed' };
+      if (r.before?.length) responses['429'] = { description: 'Too many attempts' };
       if (r.params || r.query || r.body) responses['400'] = { description: 'Validation failed' };
       (paths[path] ??= {})[r.method] = {
         summary: r.summary,
         tags: [r.tag],
         ...(r.access === 'staff' && { description: `Staff permission: \`${r.permission}\`` }),
-        ...((r.params || r.query) && { requestParams: { path: r.params, query: r.query } }),
+        ...((r.params || r.query) && {
+          requestParams: { ...(r.params && { path: r.params }), ...(r.query && { query: r.query }) },
+        }),
         ...(r.body && { requestBody: { content: { 'application/json': { schema: r.body } } } }),
         responses,
       } as never;

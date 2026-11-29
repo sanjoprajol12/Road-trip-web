@@ -20,6 +20,18 @@ npm run db:migrate
 
 `DATABASE_URL` always uses the **app role `mrn_app`** (DML only). Migration credentials never go in these files (TD-05).
 
+`MFA_ENCRYPTION_KEY` (64 hex characters, `openssl rand -hex 32`) encrypts staff authenticator secrets; changing it voids every enrolled authenticator. `BREACHED_PASSWORD_CHECK=true` checks new passwords against Pwned Passwords (only a 5-character hash prefix is sent).
+
+### First staff account
+
+Staff accounts come only from an invitation or this command (no public staff sign-up):
+
+```bash
+npm run staff -- create --email you@example.com --name "Your Name" --role admin   # asks for the password on stdin
+```
+
+Sign in at the staff portal; it asks you to set up an authenticator app (required). Lost authenticator: `npm run staff -- reset-mfa --email you@example.com`. On a server: `node --env-file=.env dist/cli/staff.js …`.
+
 ## Commands
 
 | Command                                       | What it does                                                                                                         |
@@ -38,7 +50,7 @@ npm run db:migrate
 | `npm run db:generate`    | write a migration from the Drizzle schema (`src/database/schema.ts`); read the SQL before committing |
 | `npm run db:migrate`     | apply migrations to the dev database with the **owner** role (`.env.migrate`)                        |
 | `npm run db:migrate:e2e` | the same for `myridenepal_e2e` (`.env.migrate.e2e`)                                                  |
-| `npm run worker`         | background jobs (pg-boss): email sending today                                                       |
+| `npm run worker`         | background jobs (pg-boss): sends the emails the API queues (confirmation, reset, invitations)        |
 | `npm run openapi`        | regenerate `openapi.json` after changing routes (a test fails if you forget)                         |
 
 Tests migrate `myridenepal_test` themselves before running.
@@ -61,11 +73,11 @@ api.route({
 });
 ```
 
-The access class decides the guard (`system`, `public`, `rider`, `rider-write`, `staff` + permission). Staff routes must live under `/api/v1/admin/` and name a key from `src/common/authz/permissions.ts`. The response schema strips any field it does not list. Development API document: http://localhost:4000/api/docs/openapi.json.
+The access class decides the guard (`system`, `public`, `rider`, `rider-write`, `staff-account`, `staff` + permission). `staff-account` and permission-free `public` routes are allowed under `/api/v1/admin/auth/` only (staff sign-in). Add `recentPassword: true` for actions that need the password re-entered, and `before: [limiter]` for a per-route rate limit. Staff routes must live under `/api/v1/admin/` and name a key from `src/common/authz/permissions.ts`. The response schema strips any field it does not list. Development API document: http://localhost:4000/api/docs/openapi.json.
 
 ## Layout
 
-`src/config` env schema · `src/database` Drizzle client, schema index, migrator · `src/http/api.ts` route registry · `src/middleware` errors, origin check, rate limit · `src/common` audit, authz, mail, errors · `src/jobs` queue and jobs · `src/modules/<area>` features · `database/migrations` SQL · `tests/` API, database and job tests.
+`src/config` env schema · `src/database` Drizzle client, schema index, migrator · `src/http/api.ts` route registry · `src/middleware` errors, origin check, rate limit · `src/common` audit, authz, mail, errors · `src/jobs` queue and jobs · `src/modules/auth` sessions, CSRF, passwords, MFA, rider and staff sign-in · `src/modules/admin` staff, riders, roles, audit viewer · `src/cli` console commands · `src/modules/<area>` features · `database/migrations` SQL · `tests/` API, database and job tests.
 
 ## Troubleshooting
 

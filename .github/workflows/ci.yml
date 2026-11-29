@@ -27,6 +27,7 @@ jobs:
       DATABASE_URL: postgres://mrn_app:ci-app-only@localhost:5442/myridenepal_test
       MIGRATION_DATABASE_URL: postgres://mrn_owner:ci-owner-only@localhost:5442/myridenepal_test
       IP_HMAC_SECRET: ci-only-ip-hmac-secret-0123456789abcdef
+      MFA_ENCRYPTION_KEY: 00000000000000000000000000000000000000000000000000000000c1c1c1c1
       SMTP_HOST: 127.0.0.1
       SMTP_PORT: 1035
       MAIL_FROM: My Ride Nepal CI <ci@myridenepal.test>

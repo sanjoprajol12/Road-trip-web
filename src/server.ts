@@ -1,17 +1,34 @@
 import { createApp } from './app.js';
 import { loadEnv } from './config/env.js';
 import { createDatabase } from './database/client.js';
+import { ensureEmailQueue, queueEmail } from './jobs/email.js';
+import { createQueue } from './jobs/queue.js';
 import { createLogger } from './logger.js';
+import { pwnedPasswordsCheck } from './modules/auth/password.js';
 
 const env = loadEnv();
 const logger = createLogger(env.LOG_LEVEL);
 const database = createDatabase(env.DATABASE_URL);
+// The API only sends jobs; the worker process delivers them (TD-13, TD-16).
+const queue = createQueue(env.DATABASE_URL, { worker: false });
+queue.on('error', (err) => logger.error({ err }, 'queue error'));
+await queue.start();
+await ensureEmailQueue(queue);
+
 const app = createApp({
   database,
   logger,
   allowedOrigins: [env.APP_URL, env.ADMIN_URL],
   rateLimitPerMinute: env.RATE_LIMIT_PER_MINUTE,
   exposeDocs: env.NODE_ENV !== 'production',
+  appUrl: env.APP_URL,
+  adminUrl: env.ADMIN_URL,
+  ipHmacSecret: env.IP_HMAC_SECRET,
+  mfaEncryptionKey: env.MFA_ENCRYPTION_KEY,
+  sendMail: (m) => queueEmail(queue, m),
+  breachCheck: env.BREACHED_PASSWORD_CHECK
+    ? pwnedPasswordsCheck(fetch, (err) => logger.warn({ err }, 'breached-password check unavailable'))
+    : undefined,
 });
 
 const server = app.listen(env.PORT, () => logger.info({ port: env.PORT }, 'API listening'));
@@ -20,7 +37,10 @@ const server = app.listen(env.PORT, () => logger.info({ port: env.PORT }, 'API l
 function shutdown(signal: string) {
   logger.info({ signal }, 'shutting down');
   server.close(() => {
-    database.pool.end().finally(() => process.exit(0));
+    queue
+      .stop({ graceful: true, timeout: 5_000 })
+      .then(() => database.pool.end())
+      .finally(() => process.exit(0));
   });
   setTimeout(() => process.exit(1), 10_000).unref();
 }

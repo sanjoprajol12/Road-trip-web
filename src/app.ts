@@ -3,9 +3,13 @@ import express from 'express';
 import helmet from 'helmet';
 import { pinoHttp } from 'pino-http';
 import type { Logger } from 'pino';
+import type { MailMessage } from './common/mail.js';
+import { DEFAULT_AUTH_LIMITS, type AppContext, type AuthLimits } from './context.js';
 import type { Database } from './database/client.js';
 import { errorHandler, notFound } from './middleware/errors.js';
-import { apiRateLimit, guestIdentity, originCheck } from './middleware/security.js';
+import { apiRateLimit, originCheck } from './middleware/security.js';
+import { noBreachCheck, type BreachCheck } from './modules/auth/password.js';
+import { csrfCheck, sessionMiddleware } from './modules/auth/sessions.js';
 import { buildOpenApi } from './modules/docs/openapi.js';
 import { buildApi } from './routes.js';
 
@@ -16,6 +20,14 @@ export interface AppOptions {
   rateLimitPerMinute: number;
   /** Serve /api/docs/openapi.json (non-production only). */
   exposeDocs: boolean;
+  appUrl: string;
+  adminUrl: string;
+  ipHmacSecret: string;
+  mfaEncryptionKey: string;
+  /** Queues an email for the worker. */
+  sendMail: (m: MailMessage) => Promise<unknown>;
+  breachCheck?: BreachCheck;
+  authLimits?: Partial<AuthLimits>;
 }
 
 export function createApp(options: AppOptions) {
@@ -41,9 +53,23 @@ export function createApp(options: AppOptions) {
   app.use('/api', apiRateLimit(options.rateLimitPerMinute));
   app.use(express.json({ limit: '100kb' }));
   app.use(originCheck(options.allowedOrigins));
-  app.use(guestIdentity);
 
-  const api = buildApi(options.database);
+  const ctx: AppContext = {
+    database: options.database,
+    ipSecret: options.ipHmacSecret,
+    mfaKey: options.mfaEncryptionKey,
+    appUrl: options.appUrl.replace(/\/$/, ''),
+    adminUrl: options.adminUrl.replace(/\/$/, ''),
+    // Secure cookies whenever the web apps are served over HTTPS (always in real deployments).
+    secureCookies: new URL(options.appUrl).protocol === 'https:',
+    sendMail: options.sendMail,
+    breachCheck: options.breachCheck ?? noBreachCheck,
+    limits: { ...DEFAULT_AUTH_LIMITS, ...options.authLimits },
+  };
+  app.use(sessionMiddleware(ctx));
+  app.use(csrfCheck);
+
+  const api = buildApi(ctx);
   if (options.exposeDocs) {
     const document = buildOpenApi(api);
     // Not a product route: development documentation only, so it is not part of the registry.

@@ -1,0 +1,61 @@
+import { eq, inArray, sql } from 'drizzle-orm';
+import type { Identity } from '../../common/authz/identity.js';
+import { AppError } from '../../common/errors.js';
+import type { Db } from '../../database/client.js';
+import { rolePermissions, roles } from '../auth/auth.tables.js';
+
+type Staff = Extract<Identity, { kind: 'staff' }>;
+
+// Rules that are not just "has permission" (SECURITY_ARCHITECTURE §3.5), enforced here, tested at the API.
+
+export const notYourself = (actor: Staff, targetId: string) => {
+  if (actor.staffId === targetId)
+    throw new AppError(422, 'business_rule', 'You cannot do this to your own account.');
+};
+
+export function requirePermission(actor: Staff, permission: Parameters<Staff['permissions']['has']>[0]) {
+  if (!actor.isAdmin && !actor.permissions.has(permission))
+    throw new AppError(403, 'forbidden', 'You do not have permission to do this.');
+}
+
+/** Nobody grants a permission they lack; only administrators grant `admin` (P2). */
+export async function assertCanGrant(db: Db, actor: Staff, roleIds: string[]) {
+  if (!roleIds.length) return;
+  const found = await db
+    .select({ id: roles.id, slug: roles.slug })
+    .from(roles)
+    .where(inArray(roles.id, roleIds));
+  if (found.length !== new Set(roleIds).size)
+    throw new AppError(400, 'validation_failed', 'Some fields need attention.', {
+      roleIds: ['Unknown role.'],
+    });
+  if (actor.isAdmin) return;
+  if (found.some((r) => r.slug === 'admin'))
+    throw new AppError(403, 'forbidden', 'Only administrators can grant the administrator role.');
+  const keys = await db
+    .select({ key: rolePermissions.permissionKey })
+    .from(rolePermissions)
+    .where(inArray(rolePermissions.roleId, roleIds));
+  if (keys.some((k) => !actor.permissions.has(k.key as never)))
+    throw new AppError(403, 'forbidden', 'You cannot grant a permission you do not hold.');
+}
+
+/**
+ * Call inside the transaction, before changing an administrator's roles or status. Locks the admin role row
+ * (one mutex for every admin-affecting change), then counts active administrators with a fresh snapshot, so
+ * two concurrent changes cannot both remove "the other" last administrator (G16, P8).
+ */
+export async function assertNotLastAdmin(tx: Db, targetId: string) {
+  await tx.select({ id: roles.id }).from(roles).where(eq(roles.slug, 'admin')).for('update');
+  const { rows } = await tx.execute<{ id: string }>(sql`
+    select sa.id from staff_accounts sa
+    join staff_account_roles sar on sar.staff_account_id = sa.id
+    join roles r on r.id = sar.role_id
+    where r.slug = 'admin' and sa.status = 'active'`);
+  if (rows.length <= 1 && rows.some((r) => r.id === targetId))
+    throw new AppError(
+      422,
+      'business_rule',
+      'The last active administrator must keep the role and stay active.',
+    );
+}

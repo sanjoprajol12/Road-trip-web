@@ -1,5 +1,5 @@
 import { createHmac } from 'node:crypto';
-import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
+import type { Db } from '../../database/client.js';
 import { auditLogs } from './audit.table.js';
 
 export type AuditActor = { type: 'rider' | 'staff'; id: string } | { type: 'system' };
@@ -23,7 +23,7 @@ export function hashIp(ip: string, secret: string): string {
 /**
  * Writes one audit entry. Pass the transaction of the change it records, so both commit or neither does.
  */
-export async function recordAudit(db: NodePgDatabase, entry: AuditEntry, ipSecret: string): Promise<void> {
+export async function recordAudit(db: Db, entry: AuditEntry, ipSecret: string): Promise<void> {
   await db.insert(auditLogs).values({
     actorType: entry.actor.type,
     actorId: entry.actor.type === 'system' ? null : entry.actor.id,

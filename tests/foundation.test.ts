@@ -70,6 +70,7 @@ describe('environment validation', () => {
     APP_URL: 'http://localhost:5273',
     ADMIN_URL: 'http://localhost:5274',
     IP_HMAC_SECRET: 'x'.repeat(32),
+    MFA_ENCRYPTION_KEY: 'a'.repeat(64),
     SMTP_HOST: 'localhost',
     SMTP_PORT: '1035',
     MAIL_FROM: 'test@example.test',

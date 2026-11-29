@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Session 4: Accounts and Sign-in</title>
+<style>
+  :root { --page:#ffffff; --surface:#f5f6f7; --line:#e1e4e8; --ink:#16181b; --muted:#575c63; --success:#2f6b3d; --warning:#8a5a00; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--page); color:var(--ink); font:16px/1.55 system-ui, sans-serif; }
+  main { max-width:56rem; margin:0 auto; padding:32px 16px 64px; }
+  h1 { font-size:2rem; line-height:1.15; margin:0 0 4px; }
+  h2 { font-size:1.25rem; margin:40px 0 12px; padding-top:16px; border-top:1px solid var(--line); }
+  .meta { color:var(--muted); margin:0 0 24px; }
+  table { width:100%; border-collapse:collapse; font-size:.9375rem; }
+  th, td { text-align:left; vertical-align:top; padding:8px 12px; border-bottom:1px solid var(--line); }
+  th { font-size:.75rem; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); background:var(--surface); }
+  code { font-size:.875em; }
+  .ok { color:var(--success); font-weight:600; }
+  .warn { color:var(--warning); font-weight:600; }
+  ul, ol { padding-left:20px; }
+  @media (max-width: 640px) { table, thead, tbody, tr, th, td { display:block; } thead { display:none; } td { border:0; padding:4px 12px; } tr { border-bottom:1px solid var(--line); padding:8px 0; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Session 4: Accounts and Sign-in</h1>
+  <p class="meta">My Ride Nepal (Node rebuild) · <time datetime="2026-11-29">29 November 2026</time> · Phase 4 verification and stage S1 (backend) · all three repositories</p>
+
+  <h2>Objective</h2>
+  <p>Verify the owner's Phase 4 commit; apply the owner's decisions on languages (Q-17) and on passwords, sessions and MFA (Q-27); explain the repository-layout discrepancy without changing any repository; build and test S1's authentication lifecycle, including negative and abuse cases.</p>
+
+  <h2>Phase 4 verification</h2>
+  <table>
+    <thead><tr><th>Check</th><th>Result</th></tr></thead>
+    <tbody>
+      <tr><td>Branch and remote state (read-only fetch)</td><td class="ok">all three on <code>develop</code>, equal to <code>origin/develop</code>: backend bf09f0d, frontend 95a9217, admin 2e24dc3 (owner commits "fixed", 2026-11-29)</td></tr>
+      <tr><td>Secrets: tracked files and full history of every branch, against the six real local secret values and common key patterns</td><td class="ok">none found; only placeholders and CI-only values</td></tr>
+      <tr><td><code>.env</code> files ignored; <code>.impeccable/</code></td><td class="ok">ignored in every repository; <code>.impeccable/</code> lives in the parent folder, which is not a repository</td></tr>
+      <tr><td><code>npm run check</code> in all three</td><td class="ok">passed (backend 38 tests, web apps 3 each, production audit 0)</td></tr>
+      <tr><td>Clean clone of the pushed commits</td><td class="warn">backend builds; <strong>frontend and admin do not</strong>: <code>api/</code> in <code>.gitignore</code> also hid <code>src/lib/api/</code>, so the API client was never committed. Fixed locally (<code>/api/</code>), not committed</td></tr>
+      <tr><td>Phase 4 commit by Claude</td><td>not created: there was nothing uncommitted to commit</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Repository layout (Q-29, unresolved)</h2>
+  <p>The owner recalls the approved architecture as one parent repository with three independently managed applications. The code is in three separate repositories. TD-01 is still titled "in one repository", but its body, CLAUDE.md and roadmap 3.1 (all in the first commit) record "one git repository per project" as an owner direction of 27 November. The heading was never updated and no separate decision entry exists, so the files cannot settle who chose it. Nothing was created, re-pointed or pushed. The owner chooses: keep three repositories (recorded as a new decision), or move to one parent repository through a planned, history-preserving migration.</p>
+
+  <h2>Work completed (S1, backend)</h2>
+  <table>
+    <thead><tr><th>Area</th><th>Result</th></tr></thead>
+    <tbody>
+      <tr><td>Passwords</td><td>12–128 characters, passphrases, no trimming, NFKC; Argon2id (OWASP parameters); breached passwords refused through Pwned Passwords k-anonymity, failing open</td></tr>
+      <tr><td>Rider accounts</td><td>Registration with the same answer for existing emails; email confirmation (24 h); sign-in with equal answers and timing; forgot and reset (30 min, single use, all sessions end); password change; profile; devices; sign-in history</td></tr>
+      <tr><td>Staff accounts</td><td>Separate tables, cookie and routes; password then required TOTP (RFC 6238, replay-proof, encrypted secret, 10 recovery codes); invitations (72 h); console command for the first administrator and for lost authenticators</td></tr>
+      <tr><td>Sessions</td><td>Riders 30 min idle / 30 days; staff 15 min / 8 h; MFA-pending 10 min; hashed tokens; HttpOnly, SameSite=Strict, Secure on HTTPS; rotation at sign-in, MFA, confirmation and password change; revocation on logout, password change and reset, suspension, role change, MFA reset and by staff</td></tr>
+      <tr><td>CSRF</td><td>Origin check plus a session-bound token (HMAC of the session token) on every state-changing request with a session</td></tr>
+      <tr><td>Authorization</td><td>New <code>staff-account</code> access class; staff routes need MFA; recent-password requirement; grant rules; never yourself; last-administrator lock</td></tr>
+      <tr><td>Suspension and audit</td><td>Rider and staff suspension with reasons; 20 audit actions; sign-in and MFA attempts in <code>login_events</code>; audit viewer with filters and paging</td></tr>
+      <tr><td>Languages</td><td>Stable error codes; email texts in a per-locale catalogue (Nepali empty for a human translator, English fallback); <code>users.locale</code></td></tr>
+      <tr><td>Documentation</td><td><code>docs/security/ACCOUNT_AND_SESSION_POLICY.md</code> (each rule with its code and test); TD-25; Q-17, Q-27, Q-03 recorded; 32 inventory rows filled</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Tests performed</h2>
+  <table>
+    <thead><tr><th>Check</th><th>Result</th></tr></thead>
+    <tbody>
+      <tr><td>Backend lint, typecheck, format, build, production audit</td><td class="ok">ok</td></tr>
+      <tr><td>Backend tests (real PostgreSQL), three consecutive runs</td><td class="ok">111 passed each time (12 unit, 31 rider lifecycle, 28 staff lifecycle, 40 earlier)</td></tr>
+      <tr><td>Abuse and negative cases: enumeration, oversized input, privilege fields, breached and short passwords, token reuse, expiry and concurrent use, cross-audience tokens and cookies, CSRF missing or foreign, TOTP replay, recovery-code reuse, self-actions, granting beyond one's rights, concurrent last-admin removal, rate limits</td><td class="ok">covered by the tests above</td></tr>
+      <tr><td>Frontend and admin checks, with regenerated API types</td><td class="ok">ok, 3 tests each</td></tr>
+      <tr><td>E2E against the production-mode API (chromium, firefox, mobile)</td><td class="ok">9 + 9 passed</td></tr>
+      <tr><td>Console command (create, refusals, reset-mfa)</td><td class="ok">verified on the test database</td></tr>
+      <tr><td>WebKit</td><td class="warn">outstanding: the browser does not launch (system libraries need the owner's sudo step)</td></tr>
+      <tr><td>GitHub CI</td><td class="warn">outstanding: never observed (no gh CLI here)</td></tr>
+      <tr><td>Live Pwned Passwords service; new emails through the worker to Mailpit</td><td class="warn">not checked (fake fetch and captured emails in tests)</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Failures and fixes</h2>
+  <ul>
+    <li>Every app-building test failed at first: a route with only path parameters gave the OpenAPI builder an undefined query schema. Fixed in the registry.</li>
+    <li>The Argon2id constant is an ambient const enum that cannot be imported under the project's TypeScript settings; its value is used directly and a test checks the hash prefix.</li>
+    <li>Regenerating the web apps' types without a running API silently did nothing; regenerated from the committed contract.</li>
+    <li>One test expected the wrong status for a route that does not exist; the test was corrected.</li>
+  </ul>
+
+  <h2>Known risks</h2>
+  <ul>
+    <li>Staff MFA is trust-on-first-use: enrol right after accepting an invitation.</li>
+    <li>Rate limits are per process (recorded shortcut).</li>
+    <li>Admin commit 8a8c7f5 on GitHub still carries a Claude co-author trailer; rewriting it needs a force-push, which is the owner's call.</li>
+  </ul>
+
+  <h2>Next steps</h2>
+  <ol>
+    <li>Owner decides Q-29 (repository layout). No pushes until then.</li>
+    <li>Owner approves three commits: S1 backend; the <code>.gitignore</code> fix in frontend and in admin.</li>
+    <li>Owner installs WebKit's system libraries; CI is checked after the next push.</li>
+    <li>S1 screens in both web apps with message catalogues; then role editing, public profile, rider-link, overview.</li>
+  </ol>
+</main>
+</body>
+</html>

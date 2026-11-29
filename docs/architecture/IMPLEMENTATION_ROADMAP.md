@@ -61,7 +61,8 @@ Status: **approved** (2026-11-27). The owner answered Q-01, Q-02, Q-20 and Q-22 
 
 | Stage | Scope (inventory rows) | Needs answers | Size |
 |---|---|---|---|
-| **S1 Identity and access** | J2–J4, G1, G2, G3, G4, G15, G16, G18, G20, SA-1…SA-11, P1–P11, login activity, sessions; admin: sign-in, staff, roles, riders, audit log; frontend: sign-up, sign-in, reset, account, profile, sessions | Q-02, Q-17, Q-27 | XL |
+| **S1 Identity and access** | J2–J4, G1, G2, G3, G4, G15, G16, G18, G20, SA-1…SA-11, P1–P11, login activity, sessions; admin: sign-in, staff, roles, riders, audit log; frontend: sign-up, sign-in, reset, account, profile, sessions | Q-02, Q-17, Q-27 (decided 2026-11-29) | XL |
+|  | **Status 2026-11-29:** backend authentication lifecycle built and tested (rider and staff sign-in, MFA, recovery, confirmation, sessions, CSRF, suspension, invitations, roles assignment, audit; `ACCOUNT_AND_SESSION_POLICY.md`). **Remaining in S1:** frontend and admin screens (with the Q-17 message catalogues), role create/edit (P2), public rider profile, rider-link, admin overview | | |
 | **S2 Settings and media** | S1–S4, S8, S9, S12, CM12; maintenance mode and preview token; public `/site` | Q-13 (interface only) | L |
 | **S3 Verification claims** | G5–G14, D2, D3 | Q-11 | M |
 | **S4 Destinations** | A1–A3, A6, A8, A9, A11–A13, H3, L1–L3, L7–L12, L14; admin map picker | Q-06 (warning threshold), Q-15 | L |

@@ -1,79 +1,81 @@
 # Development Handoff
 
-Last updated: 2026-11-27, session 3 (Phase 4: backend foundation). Session 2: owner decisions, dependency verification, Phase 3 foundation, three repositories (`reports/sessions/2026-11-27-session-02-foundation.html`). Session 1: discovery and planning.
+Last updated: 2026-11-29, session 4 (Phase 4 verification; S1 backend: accounts and sign-in). Report: `reports/sessions/2026-11-29-session-04-accounts-and-sign-in.html`.
 
 ## Goal
-Phase 4, the backend foundation (roadmap 4.1–4.8): migrations with least-privilege grants, append-only audit log, route registry with guards, validation and response filtering, origin check and rate limit, permission registry, audit service, OpenAPI with generated web-app types, worker and email, privilege tests.
+Verify the owner's Phase 4 commit, apply Q-17 (languages) and Q-27 (password and session policy), explain the repository-layout discrepancy (no git changes until it is resolved), and build S1's authentication lifecycle with tests, including negative and abuse cases.
 
 ## Current State
-- **Phase 4 done**, except what was moved on purpose (see Known Issues). No product features yet; S1 (identity and access) is next.
-- Database (dev, test, e2e migrated): `audit_logs` (append-only for every role), pg-boss schema; `mrn_app` has DML only.
-- API: every route goes through `src/http/api.ts` (access class → guard; Zod params/query/body; response schema filters fields; OpenAPI). The health routes use it. Every request is a guest until S1 adds sessions.
-- Worker: `npm run worker`, email queue to SMTP (Mailpit locally).
-- Web apps: API types generated from the OpenAPI document (`npm run api:types`) and used by the health check.
-- **Not committed yet.** All Phase 4 work is uncommitted in the three repositories (owner to approve).
+- **Phase 4 is committed and pushed by the owner** (2026-11-29, message "fixed"): backend bf09f0d, frontend 95a9217, admin 2e24dc3, each equal to `origin/develop` after a read-only `git fetch`. Secret scan, ignore rules and every check passed on that state. **One defect found in it:** the web apps' `.gitignore` line `api/` also ignored `src/lib/api/`, so `client.ts` and `schema.d.ts` were never committed; a clean clone of either web app does not type-check (proved on a fresh clone of frontend; admin: 6 errors). Fixed locally (`/api/`), **not committed**.
+- **No Phase 4 commit was created by Claude**: nothing was left uncommitted to commit.
+- **S1 backend built and tested, not committed** (the owner authorised only the Phase 4 commit): rider registration, sign-in, email confirmation, password recovery and change, sessions (30 min / 30 days), staff sign-in with required TOTP MFA and recovery codes (15 min / 8 h), CSRF token, session rotation and revocation, invitations, role assignment with grant rules and last-admin lock, rider and staff suspension, audit viewer, rider and staff console command. Policy: `docs/security/ACCOUNT_AND_SESSION_POLICY.md`.
+- **Not built yet in S1:** frontend and admin screens (and their Q-17 message catalogues), role create/edit (P2), public rider profile, rider-link, admin overview, rider MFA (optional), admin rider deactivate and rider password reset.
+- **Repository layout is in question (Q-29):** the owner recalls one parent repository; the code is in three. See Important Decisions. No remotes, repositories or pushes were changed.
 
 ## Active Files
-- backend: `src/http/api.ts`, `src/middleware/security.ts`, `src/common/authz/{permissions,identity}.ts`, `src/common/audit/{audit,audit.table}.ts`, `src/common/mail.ts`, `src/jobs/{queue,email}.ts`, `src/worker.ts`, `src/routes.ts`, `src/openapi.ts`, `src/modules/docs/openapi.ts`, `src/modules/health/health.routes.ts`, `src/database/{client,schema,migrate}.ts`, `src/config/env.ts`, `src/types/express.d.ts`, `drizzle.config.ts`, `database/migrations/0000–0003`, `openapi.json`, `tests/{global-setup,helpers,foundation,route-registry,security,database,jobs,openapi}.test.ts`, `.env*.example`, CI, README
-- frontend, admin: `src/lib/api/schema.d.ts` (generated), `src/features/system/api.ts`, `package.json` (`api:types`), CI
-- docs: roadmap (Phase 4), inventory (H7, G15, X1, X2, X3, X11, X12, SA-10), TD-24 (Phase 4 installs, pg-boss privileges, zod-openapi chosen)
+- backend: `src/modules/auth/{auth.tables,crypto,password,sessions,limits,messages,support,rider.routes,staff-auth.routes}.ts`, `src/modules/admin/{accounts.routes,accounts.service,console}.ts`, `src/cli/staff.ts`, `src/context.ts`, `src/http/api.ts`, `src/app.ts`, `src/server.ts`, `src/config/env.ts`, `src/common/authz/identity.ts`, `src/types/express.d.ts`, migrations `0004_identity`, `0005_built_in_roles`, `openapi.json`, `tests/{auth-helpers,auth-units,auth-rider,auth-staff}.test.ts` (+ updated foundation, route-registry, helpers), `.env*.example`, CI, README
+- frontend, admin: `.gitignore` (`/api/`), `src/lib/api/{client.ts,schema.d.ts}` (now tracked-able, regenerated), CI (`MFA_ENCRYPTION_KEY`)
+- docs: `security/ACCOUNT_AND_SESSION_POLICY.md` (new), SECURITY_ARCHITECTURE §2, TECHNICAL_DECISIONS TD-24 (argon2 install), TD-25 (new), RISKS (Q-17, Q-27, Q-03 decided; Q-29 new), DATABASE_DESIGN §3.1 note, API_DESIGN §2 and S1 maps, roadmap S1 status, inventory (32 S1 rows filled)
 
 ## Changes Made
-- Route registry: classification enforced at startup (staff routes under `/api/v1/admin/` with a registry permission; nothing else there; API routes under `/api/v1/`; no duplicates).
-- Guards: `rider` (401 unless rider), `rider-write` (403 `email_unconfirmed` / `account_suspended`), `staff` (401 unless staff, 403 without the permission, admin holds all).
-- Origin check refuses state-changing requests from foreign origins (CSRF layer 1); `/api` rate limit (in-memory, `shortcut:` noted) with a JSON 429.
-- Env: `IP_HMAC_SECRET`, `RATE_LIMIT_PER_MINUTE`, `SMTP_*`, `MAIL_FROM` (validated at startup).
+- Registry: new access class `staff-account` (own sign-in, before MFA, only under `/api/v1/admin/auth/`); `staff` now needs MFA done; `recentPassword` (403 `password_confirmation_required`) and `before` (per-route limits) on routes; OpenAPI parameters fix for routes with only path params.
+- Sessions: hashed tokens, audience by path, idle sliding (max once a minute), absolute cap, status checked per request, `Cache-Control: no-store`, `SameSite=Strict`, CSRF token = HMAC of the session token (TD-25).
+- Env: `MFA_ENCRYPTION_KEY` (required), `BREACHED_PASSWORD_CHECK` (default false; true in `.env.example` and the local `.env`/`.env.e2e`). Production refuses non-HTTPS web app URLs except localhost.
+- Dependency: `@node-rs/argon2` 2.2.2 (verified, TD-24). TOTP and AES-GCM use `node:crypto`.
+- `npm run openapi` now runs Prettier on its output; `npm run staff` added.
 
 ## Database Changes
-- `0000_default_privileges`: default DML grants on tables and sequences for `mrn_app`; EXECUTE on functions revoked from PUBLIC.
-- `0001_audit_logs`: table with CHECKs (actor type, actor id unless system, dotted action) and two indexes.
-- `0002_audit_append_only`: REVOKE UPDATE/DELETE/TRUNCATE from `mrn_app`; triggers refuse UPDATE/DELETE (row) and TRUNCATE (statement) for every role.
-- `0003_pgboss`: pg-boss 12.40.0 schema (13 tables) installed by the owner; USAGE + DML + sequences + EXECUTE for `mrn_app`.
-- Applied to `myridenepal_dev`, `_test` (by the test setup) and `_e2e`.
+- `0004_identity`: `users`, `rider_sessions`, `rider_tokens`, `login_events`, `staff_accounts`, `staff_sessions`, `staff_tokens`, `staff_recovery_codes`, `roles`, `role_permissions`, `staff_account_roles`, `staff_invitations` (one open per email), `staff_invitation_roles`; CHECKs on email case, lengths, status, purpose, outcome.
+- `0005_built_in_roles`: `admin`, `moderator` (14 permissions, SECURITY_ARCHITECTURE §3.4).
+- Applied to `myridenepal_dev`, `_e2e` and (by the test setup) `_test`. The staff test file clears staff rows in `myridenepal_test` at the start of each run.
 
 ## Tests
-All run on 2026-11-27:
-- backend `npm run check`: lint, typecheck, format, **38 tests passed** (6 files), build, production audit 0.
+All run on 2026-11-29:
+- backend `npm run check`: lint, typecheck, format, **111 tests passed** (9 files; 3 consecutive full runs green), build, production audit 0.
 - frontend and admin `npm run check`: ok, 3 tests each, production audit 0.
-- E2E against `npm run start:e2e` (production mode): frontend 9 passed, admin 9 passed (chromium, firefox, mobile). The production API refuses `/api/docs` (404).
-- Generated API types are byte-identical when regenerated from the committed `openapi.json` (the CI drift step).
-- Worker process started and shut down cleanly against the dev database.
+- E2E against `npm run start:e2e` (production mode, now with the queue client): frontend 9, admin 9 passed on chromium, firefox and mobile. **WebKit not run**: the browser fails to launch (system libraries; owner `sudo`).
+- Clean clones of the pushed commits: backend type-checks; frontend and admin do not (the `.gitignore` defect above).
+- Console command against the test database: create, refusals with readable messages (short password, unknown role), reset-mfa.
+- **Not verified:** GitHub CI (no `gh` here; never observed), WebKit, the live Pwned Passwords service (only tested with a fake fetch), email delivery of the new emails through the worker to Mailpit (the queue path itself was tested in session 3).
 
 ## Failed Attempts
-- First test run: the audit insert failed with `column "occurredAt" does not exist`. The runtime Drizzle client lacked `casing: 'snake_case'` (the migrations had it). Fixed at the single constructor `orm()` in `src/database/client.ts`; every Drizzle handle now comes from it.
-- `queue.stop({ wait })` is not a pg-boss 12 option (type error); replaced.
-- My first local type-drift check compared against an untracked file and proved nothing; redone with hashes before and after regeneration (identical).
+- First full test run after wiring: every app-building test failed with `reading '_zod'`. A route with path parameters and no query passed `query: undefined` to zod-openapi; the registry now includes only the defined parts.
+- `Algorithm.Argon2id` cannot be imported under `verbatimModuleSyntax` (ambient const enum); the numeric value 2 is used with a comment, and the test checks the `$argon2id$` prefix.
+- `npm run api:types` without a running API silently kept the old types; regenerated with `OPENAPI_SOURCE=../backend/openapi.json` (as CI does with `api/openapi.json`).
+- One staff test expected 401 for `POST /admin/staff`; that route does not exist, so 404 is right. The test was wrong, not the code.
 
 ## Known Issues
-- **Moved out of Phase 4 on purpose:** session middleware and the session-bound CSRF token (need the account tables, S1); provinces/districts reference data (S4, from an official source); pagination helper (first list endpoint, S1); PostGIS (Q-15).
-- Rate limit counters are per process (TD-19 `shortcut:`).
-- Unchanged from session 2: WebKit system libraries (owner `sudo`); `BACKEND_REPO_TOKEN` needed if Road-trip-web is private; GitHub CI not observed (no `gh`).
+- **Uncommitted in all three repositories:** the S1 backend, the docs, the web apps' `.gitignore` fix and the files it now exposes (`src/lib/api/`), the CI env additions. Commit needs the owner's go-ahead; push waits for Q-29.
+- **Trust on first use for staff MFA:** someone holding a never-enrolled staff member's password could enrol their own authenticator. Mitigation: enrol right after accepting the invitation or after the console command; the audit log records the enrolment.
+- Registering with an existing email sends a reset link, which voids that person's earlier reset link; limited to 5 sign-ups per hour per IP.
+- Rate limits and counters are per process (TD-19 `shortcut:`). Expired sessions are deleted only when presented (no clean-up job yet).
+- `admin` repository: commit 8a8c7f5 on GitHub still has the `Co-Authored-By: Claude` trailer (the rewritten 0238dd8 was not pushed; 2e24dc3 was built on 8a8c7f5). Rewriting it now would change 2e24dc3 too and need a force-push: owner's decision.
+- Unchanged: WebKit system libraries; `BACKEND_REPO_TOKEN` if Road-trip-web is private; GitHub CI never observed.
 
 ## Next Steps
-1. **Owner:** the local `develop` branches were rewritten to remove the `Co-Authored-By: Claude` trailer (backend 9547c62 → f96a0f1, frontend d461b93 → 9128ed1, admin 8a8c7f5 → 0238dd8; same files, authors and dates). GitHub still has the old commits until **the owner** force-pushes (Claude never pushes; command in the session reply). Approve committing the Phase 4 work locally.
-2. **Owner:** answer Q-17 (languages) and Q-27 (password and session policy) before S1.
-3. S1 Identity and access: `users`, `staff_accounts`, sessions (rider and staff tables, cookies, idle/absolute expiry), CSRF token, sign-up with email confirmation (worker), sign-in, reset, staff invitations, roles and permissions, audit, rate limits per route, the first admin console command; frontend and admin screens. Verify `@node-rs/argon2` at install (TD-24).
+1. **Owner:** decide Q-29 (three repositories or one parent repository). Until then, no pushes, remotes or new repositories.
+2. **Owner:** approve committing S1 (backend) and the `.gitignore` fix (frontend, admin), three separate commits. The web apps' pushed `develop` does not build until that fix is committed and pushed.
+3. **Owner:** `sudo npx playwright install-deps webkit` (in frontend or admin), then run WebKit; check the GitHub Actions runs after the next push.
+4. S1 remainder: frontend screens (sign-up, sign-in, confirm, forgot/reset, account, sessions, login activity) and admin screens (sign-in with MFA enrolment, staff, invitations, riders, audit log), each with the Q-17 message catalogue (`en`, `ne` keys empty for a translator) and `Intl` formatting; then role create/edit (P2), public profile, rider-link, overview.
 
 ## Important Decisions
-- Owner rule (2026-11-27): Claude never pushes and never adds Claude attribution to commits.
-- TD-12: `zod-openapi` chosen; `/api/docs/openapi.json` outside production only; `openapi.json` committed with a drift test.
-- Every Drizzle handle comes from `orm()` (snake_case casing).
-- pg-boss runs without any schema rights (migration-installed, `reindex: false`, non-partitioned queues).
-- The registry is the only way to add a route; the API's response schema decides what leaves the server.
-
+- Q-17 and Q-27 decided by the owner on 2026-11-29 (RISKS); Q-03 settled by Q-27 (MFA required, no grace period).
+- TD-25: SameSite=Strict, derived CSRF token, two-step staff sign-in, own TOTP, Pwned Passwords (fail open), no permissions table.
+- **Repository layout (Q-29), facts:** TD-01 is titled "Three independent applications **in one repository**", but its body (already in the first commit, 171e4e1) says one repository per project, citing an "owner direction 2026-11-27"; CLAUDE.md, roadmap 3.1 and memory say the same. The heading was never updated and no separate decision entry records the change. The owner has since pushed to all three. Whether that direction was the owner's or a misreading of "independent projects connected only through the API" cannot be settled from the files; the owner decides.
+- Owner rules unchanged: Claude never pushes and never adds Claude attribution to commits.
 
 ## Earlier sessions (summary)
 
-See `reports/sessions/` for sessions 1 and 2. The repository layout section below still applies.
+See `reports/sessions/` for sessions 1–3. Session 3 (2026-11-27): Phase 4 backend foundation (registry, guards, audit, OpenAPI, worker), committed and pushed by the owner on 2026-11-29 as "fixed". The repository section below is **under question (Q-29)**.
 
 ## Repositories (2026-11-27, owner direction)
 Three separate git repositories, connected only through the HTTP API, checked out side by side in `/var/www/html/Road-trip-node/`:
 
 | Folder | Remote | `develop` | Notes |
 |---|---|---|---|
-| `backend/` | git@github.com:sanjoprajol12/Road-trip-web.git | 44f3495 | also holds docs, handoff, reports, CLAUDE.md |
-| `frontend/` | git@github.com:sanjoprajol12/Road-trip-front.git | d461b93 | new repository |
-| `admin/` | git@github.com:sanjoprajol12/Road-trip-admin.git | 8a8c7f5 | |
+| `backend/` | git@github.com:sanjoprajol12/Road-trip-web.git | bf09f0d (= origin, 2026-11-29) | also holds docs, handoff, reports, CLAUDE.md |
+| `frontend/` | git@github.com:sanjoprajol12/Road-trip-front.git | 95a9217 (= origin) | new repository |
+| `admin/` | git@github.com:sanjoprajol12/Road-trip-admin.git | 2e24dc3 (= origin) | its parent 8a8c7f5 still carries a `Co-Authored-By: Claude` trailer on GitHub |
 
 - `develop` in Road-trip-web and Road-trip-admin was **replaced** (owner choice). Before that, the old heads were pushed to `laravel-develop-2026-11-27` (web c84ae88, admin 4fcd155), and `push --force-with-lease` was pinned to those commits. `main` is untouched in both (web 8f2638b, admin f4a5bf0). The local clones in `/var/www/html/Road-trip` are unchanged; the old admin clone still has 2 uncommitted changes that exist only there.
 - Each repository's CI is `.github/workflows/ci.yml`. The web apps' CI checks out Road-trip-web to start an API for browser tests. **If Road-trip-web is private**, add a `BACKEND_REPO_TOKEN` secret (fine-grained, read-only contents) to Road-trip-front and Road-trip-admin. CI has not been observed running yet (no `gh` CLI here).

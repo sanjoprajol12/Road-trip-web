@@ -29,6 +29,20 @@
       "when": 1795776564902,
       "tag": "0003_pgboss",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1795930318600,
+      "tag": "0004_identity",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1795930327266,
+      "tag": "0005_built_in_roles",
+      "breakpoints": true
     }
   ]
 }

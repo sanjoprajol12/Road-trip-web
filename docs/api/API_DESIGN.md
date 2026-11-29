@@ -23,7 +23,8 @@ Every route belongs to exactly one class. A test fails if any route is unclassif
 | public | `/api/v1/...` (GET) | none; published content only |
 | rider-account | `/api/v1/auth/*`, `/api/v1/me/*` | rider session (unconfirmed or suspended riders can still read and manage their own account) |
 | rider-write | `/api/v1/me/*`, `/api/v1/...` (unsafe methods) | rider session + confirmed email + active + (for contributions) not contribution-suspended |
-| staff | `/api/v1/admin/*` | staff session + the route's named permission (+ password confirmation for privilege changes) |
+| staff-account | `/api/v1/admin/auth/*` only | a staff session, before or after the MFA step (MFA, logout, own password); used for the staff member's own sign-in only |
+| staff | `/api/v1/admin/*` | staff session **with MFA done** + the route's named permission (+ password confirmation for privilege changes) |
 | system | `/health/*` | none, no data |
 
 Rider sessions get 401 on every `/admin` route, and staff sessions get 401 on every rider route (SA-2).
@@ -84,6 +85,8 @@ Paths are listed without `/api/v1`. "R" = rider session, "perm" = staff permissi
 | GET | `/docs` (non-production only) | anyone |
 
 ### S1 Rider authentication and account
+
+Built in S1 (backend, 2026-11-29) as listed, except: `GET /riders/:username` (public profile) is not built yet. The authoritative list is `openapi.json`; rules are in `docs/security/ACCOUNT_AND_SESSION_POLICY.md`.
 | Method | Path | Who |
 |---|---|---|
 | GET | `/auth/session` | anyone (rider or `null`, + CSRF token) |
@@ -98,6 +101,8 @@ Paths are listed without `/api/v1`. "R" = rider session, "perm" = staff permissi
 | GET | `/riders/:username` | public profile |
 
 ### S1 Staff authentication, staff, roles, audit
+
+Built in S1 (backend, 2026-11-29): staff session, login, logout, forgot/reset, confirm-password, invitation acceptance, plus **`POST /admin/auth/mfa/setup`, `/mfa/enable`, `/mfa/verify`** (MFA required, Q-27) and **`PUT /admin/auth/password`**; `GET /admin/staff`, `POST /admin/staff/invitations`, `PATCH /admin/staff/:id/status` (`users.manage_staff` + `users.suspend` or `users.activate`), `PUT /admin/staff/:id/roles`, `POST /admin/staff/:id/password-reset`, `/sessions/revoke`, **`/mfa/reset`**; `GET /admin/roles` (`users.view`, read-only); `GET /admin/riders`, `POST /admin/riders/:id/suspend`, `/reinstate`, `/sessions/revoke`; `GET /admin/audit-logs`. **Not built yet:** role create/edit/delete and `GET /admin/permissions`, `/admin/auth/rider-link`, `/admin/riders/:id` detail, rider deactivate and admin-triggered rider password reset, `/admin/overview`.
 | Method | Path | Permission |
 |---|---|---|
 | GET | `/admin/auth/session` | staff session or `null` |

@@ -21,6 +21,11 @@ const schema = z.object({
   SMTP_USER: z.string().optional(),
   SMTP_PASSWORD: z.string().optional(),
   MAIL_FROM: z.string().min(3),
+  // AES-256-GCM key for staff TOTP secrets (64 hex characters: openssl rand -hex 32). Q-27.
+  MFA_ENCRYPTION_KEY: z.string().regex(/^[0-9a-f]{64}$/i, 'must be 64 hex characters (openssl rand -hex 32)'),
+  // Check new passwords against the Pwned Passwords k-anonymity range API (only a 5-character hash prefix
+  // leaves the server). Off in tests; the owner approved it on 2026-11-29 (Q-27).
+  BREACHED_PASSWORD_CHECK: bool.default(false),
 });
 
 export type Env = z.infer<typeof schema>;
@@ -31,5 +36,16 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
     const problems = result.error.issues.map((i) => `  ${i.path.join('.')}: ${i.message}`).join('\n');
     throw new Error(`Invalid environment configuration:\n${problems}`);
   }
-  return result.data;
+  const env = result.data;
+  // Session cookies are Secure on HTTPS. Production must use HTTPS except on a local machine (E2E).
+  for (const url of [env.APP_URL, env.ADMIN_URL]) {
+    const u = new URL(url);
+    if (
+      env.NODE_ENV === 'production' &&
+      u.protocol !== 'https:' &&
+      !['localhost', '127.0.0.1'].includes(u.hostname)
+    )
+      throw new Error(`Invalid environment configuration:\n  ${url}: production web app URLs must use https`);
+  }
+  return env;
 }

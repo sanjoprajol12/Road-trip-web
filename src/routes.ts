@@ -1,10 +1,16 @@
-import type { Database } from './database/client.js';
+import type { AppContext } from './context.js';
 import { ApiRegistry } from './http/api.js';
+import { registerAccountAdmin } from './modules/admin/accounts.routes.js';
+import { registerRiderAuth } from './modules/auth/rider.routes.js';
+import { registerStaffAuth } from './modules/auth/staff-auth.routes.js';
 import { registerHealth } from './modules/health/health.routes.js';
 
 // The one place where modules add their routes.
-export function buildApi(database: Database): ApiRegistry {
+export function buildApi(ctx: AppContext): ApiRegistry {
   const api = new ApiRegistry();
-  registerHealth(api, database);
+  registerHealth(api, ctx.database);
+  registerRiderAuth(api, ctx);
+  registerStaffAuth(api, ctx);
+  registerAccountAdmin(api, ctx);
   return api;
 }
