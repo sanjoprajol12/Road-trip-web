@@ -51,7 +51,7 @@ Requests without a session (sign-in, sign-up, forgot, reset, invitation acceptan
 
 Links point only to `APP_URL` / `ADMIN_URL` from the environment, never to anything from the request. The token travels in the URL **fragment** (`#token=`), which browsers never send to a server or in a `Referer`. Proved by `auth-rider` "password recovery" and "email confirmation", `auth-staff` "staff password reset" and "invitations".
 
-**Emailed links at rest (sessions 13 and 15, 2026-11-29; implemented locally, uncommitted, awaiting review).** Every email is queued through pg-boss. Before session 13, `pgboss.job.data` held the recipient, subject and text (with the live link) in plain JSON: up to 14 days while waiting and 7 days after sending, readable by anyone with the app role's database access.
+**Emailed links at rest (sessions 13 and 15, 2026-11-29; pushed by the owner in 212837b and b5f88c4).** Every email is queued through pg-boss. Before session 13, `pgboss.job.data` held the recipient, subject and text (with the live link) in plain JSON: up to 14 days while waiting and 7 days after sending, readable by anyone with the app role's database access.
 
 **What is stored now**
 
@@ -61,21 +61,54 @@ Links point only to `APP_URL` / `ADMIN_URL` from the environment, never to anyth
 
 **Key.** HKDF-SHA256 (Node's `hkdfSync`) from `MFA_ENCRYPTION_KEY`, label `mrn email job v1`: a different key from the TOTP secrets', no new setting. The API and the worker must have the **same** `MFA_ENCRYPTION_KEY`.
 
-**Deployment order (required).** The worker from before session 13 cannot read sealed jobs: each fails after its retries and the email (a set-up link, invitation, reset or confirmation) is never sent. Therefore:
+**Versions referred to below (Road-trip-web `develop`).** `882b703` and earlier: before S1.1 and TD-28 (plain email jobs, password-only staff enrolment). `212837b`: S1.1, S1.2 and TD-28 (sealed email jobs; the worker reads both formats and seals older jobs at start-up). `b5f88c4`: session 15 hardening (the sweep also every 10 minutes, sanitised send errors, strict ciphertext parsing). Deploy `b5f88c4` or later.
 
-1. Back up the database; keep `MFA_ENCRYPTION_KEY` backed up separately (see Backups).
-2. Apply the migrations (`mrn_owner`).
-3. Deploy and start the **new worker first**. It delivers both formats, and at start-up and then every 10 minutes it encrypts waiting plain jobs and deletes finished plain ones.
-4. Deploy the new API, then stop every old API process. Plain jobs that an old API queues meanwhile are delivered and swept within 10 minutes.
-5. Check that nothing readable remains: `select state, count(*) from pgboss.job where name = 'email.send' and not (data ? 'sealed') group by state` returns no rows, or only `active` rows (swept once they finish).
+**Compatibility (from the code).**
 
-**Rollback.** Roll back the **API first**. Keep the new worker running until no sealed email job is `created`, `retry` or `active`; only then roll back the worker. A worker from before session 13 fails every sealed job. A database restored from before session 13 contains plain links in its job table (each token still expires on its own lifetime).
+| Component | Writes | Reads |
+|---|---|---|
+| API `882b703` or earlier | plain email jobs | — |
+| API `212837b` or later | sealed jobs only | — |
+| Worker `882b703` or earlier | — | plain only: **every sealed job fails** after 5 retries and its email is never sent |
+| Worker `212837b` or later | seals waiting plain jobs, deletes finished plain jobs | plain and sealed |
+
+Migration 0006 (S1.1) only adds `staff_sessions.purpose` with a default and widens two `CHECK` lists, so an API from before S1.1 keeps working after it; the worker needs no migration of its own. The API and the worker must run with the **same** `MFA_ENCRYPTION_KEY`; if they do not, every sealed job fails with "queued email could not be decrypted".
+
+**Deployment order (required).**
+
+1. Back up the database; make sure `MFA_ENCRYPTION_KEY` is in its separate secured backup (see Backups).
+2. Apply the migrations as `mrn_owner` (0006 and anything later). Safe while the old API and worker still run.
+3. Deploy and start the **new worker**, and stop the old worker. The new worker delivers both formats.
+4. Deploy the new API, then stop **every** old API process. Until the last one stops it can still queue plain jobs; the new worker seals or deletes them within 10 minutes.
+5. Ten minutes after the last old API process has stopped, check:
+   ```sql
+   select state, (data ? 'sealed') as sealed, count(*)
+   from pgboss.job where name = 'email.send'
+   group by 1, 2 order by 1, 2;
+   ```
+   No row may have `sealed = false`, except `active` rows (a send in progress: swept once it finishes).
+6. One API instance only, until R1 (rate limits are in memory per process).
+
+**If plain jobs remain after step 5.**
+
+- `created` or `retry`, `sealed = false`: the sweep is not running. Check that the new worker is running and its log shows no "plain email job sweep failed"; restarting the worker runs the sweep at once.
+- `completed`, `failed` or `cancelled`, `sealed = false`: the same; they are deleted by the next sweep.
+- Still present after a sweep: these are jobs that are not valid email messages (L4, only possible through direct database writes). Inspect them without printing `data`, then delete them after review: `delete from pgboss.job where name = 'email.send' and not (data ? 'sealed') and state <> 'active';`.
+- Failed jobs from before session 15 may still hold a recipient address in `output`; nothing reads it, and pg-boss deletes them when their retention ends. To remove them earlier, delete those finished `email.send` jobs after review.
+
+**Rollback (restrictions).**
+
+- **The API first.** Rolling the API back to `212837b` (from `b5f88c4`) needs nothing else. Rolling it back to `882b703` or earlier **reinstates password-only staff enrolment** (the S1.1 fix is gone): never do this once any real staff account exists. It would also start queuing plain email jobs again.
+- **The worker only after the API, and only after the email queue has no sealed job** in `created`, `retry` or `active` (the query above). A worker from `882b703` or earlier fails every sealed job. Rolling the worker back to `212837b` is safe (it reads both formats; it sweeps only at start-up and keeps unsanitised send errors).
+- **Database:** a restore from before session 13 brings back plain links in `pgboss.job` (each token still expires on its own lifetime); a restore needs the `MFA_ENCRYPTION_KEY` that was current when the backup was taken. There is no committed down-migration for 0006 (the tested reverse SQL is in the session 9 report); restoring a backup is the supported way back.
+
+**Draining the queue (used by rotation and worker rollback).** Wait until the query above shows no `email.send` job in `created`, `retry` or `active`. A job in `retry` waits between attempts: pg-boss backs off exponentially with random jitter (30 s × 2ⁿ × 1–2 for retry n = 0…4), so a job that keeps failing takes about 15½ to 31 minutes to reach `failed` after its first failure. Draining can take that long.
 
 **Rotating `MFA_ENCRYPTION_KEY`.** There is no re-encryption mechanism: old ciphertext is readable only with the old key. Rotation voids every staff authenticator (the TOTP secrets are encrypted with it) and changes the email key with it.
 
 1. Plan staff re-enrolment: everyone will need a new set-up link.
 2. Stop email producers: take the API out of service.
-3. Let the worker drain: wait until no `email.send` job is `created`, `retry` or `active`.
+3. Let the worker drain (see Draining the queue).
 4. Stop the worker.
 5. Set the new key in every API and worker environment (the same value everywhere) and in the secured key backup.
 6. Start the worker, then the API.
@@ -96,11 +129,11 @@ Proved by `tests/jobs.test.ts` (ciphertext only in the table; wrong key, altered
 
 - TOTP (RFC 6238: SHA-1, 6 digits, 30 s), which every authenticator app supports. One step of clock drift either way. A code is never accepted twice: the last accepted step is stored, and verification locks the account row.
 - The secret is AES-256-GCM encrypted with `MFA_ENCRYPTION_KEY`. Changing that key voids every enrolled authenticator.
-- **Enrolment only from a set-up link or an accepted invitation (S1.1, implemented and tested locally 2026-11-29, uncommitted, awaiting the owner's review).** A password sign-in by a never-enrolled account answers 403 `mfa_enrolment_required` and creates no session. Set-up links: 32 random bytes, stored as SHA-256, 15 minutes, single use, a new one voids older ones and ends open enrolment sessions; issued by the console (`create`, `enrolment-link`, `reset-mfa`) or emailed by an administrator's MFA reset. Opening one (`POST /admin/auth/enrolment/start`) or accepting an invitation gives an **enrolment session** (15 minutes, never extended, `purpose = 'enrol'`), accepted only by `/mfa/setup`, `/mfa/enable`, the session state and logout; the database refuses an enrolment session marked MFA-verified. Enabling MFA replaces it with a full session (new id and CSRF token, 8 h). Every issue, start, set-up, enable and reset locks the account row first. 10 one-time recovery codes are shown once and stored hashed.
+- **Enrolment only from a set-up link or an accepted invitation (S1.1, pushed by the owner in 212837b, 2026-11-29).** A password sign-in by a never-enrolled account answers 403 `mfa_enrolment_required` and creates no session. Set-up links: 32 random bytes, stored as SHA-256, 15 minutes, single use, a new one voids older ones and ends open enrolment sessions; issued by the console (`create`, `enrolment-link`, `reset-mfa`) or emailed by an administrator's MFA reset. Opening one (`POST /admin/auth/enrolment/start`) or accepting an invitation gives an **enrolment session** (15 minutes, never extended, `purpose = 'enrol'`), accepted only by `/mfa/setup`, `/mfa/enable`, the session state and logout; the database refuses an enrolment session marked MFA-verified. Enabling MFA replaces it with a full session (new id and CSRF token, 8 h). Every issue, start, set-up, enable and reset locks the account row first. 10 one-time recovery codes are shown once and stored hashed.
 - Lost device: an administrator (`users.manage_staff`, recent password) or the server console (`npm run staff -- reset-mfa --email …`) clears it, ends that person's sessions and voids their set-up links, and issues a new set-up link (emailed by the administrator route, printed by the console; none for an inactive account).
 - Audited: invitation accepted, set-up link issued (with its channel), enrolment started, enrolment, recovery-code use, reset; never a token, secret or code. Each code attempt and each refused password-only sign-in (`enrolment_required`) is in `login_events`.
 - Proved by `tests/auth-units.test.ts` (RFC test vectors, drift, replay) and `tests/auth-staff.test.ts` "staff MFA" and "staff MFA first enrolment (S1.1)" (criteria A1–A18, A8b–A8f in `docs/architecture/acceptance/S1-identity-and-access.md`).
-- **Trust-on-first-use limitation: remediated in S1.1, implemented and tested locally 2026-11-29, uncommitted, awaiting the owner's review** (`STAFF_MFA_ENROLMENT_REMEDIATION.md`). It stays listed as open in the handoff until the owner has reviewed and committed the change. **Remaining:** an emailed set-up link sits in plain text in the pg-boss job table while the email is queued and for pg-boss's retention after sending (as every emailed link does today); see the handoff's known issues.
+- **Trust-on-first-use limitation: remediated in S1.1** (`STAFF_MFA_ENROLMENT_REMEDIATION.md`), pushed by the owner in 212837b, 2026-11-29. Emailed set-up links are no longer stored readable in the pg-boss job table (TD-28, §4).
 
 ## 6. Accounts and authorization
 

@@ -311,7 +311,7 @@ Confirmed by the owner on 2026-11-27: riders register publicly; staff have a sep
 | P9 | Audit log entries for every account, role and permission action | SYS | H7 | S1 | `audit()` in every account, role and session action (list: ACCOUNT_AND_SESSION_POLICY §8) | `tests/auth-rider.test.ts`; `tests/auth-staff.test.ts` |
 | P10 | Staff roles stay separate from rider verification; no verification ever grants a staff permission | — | — | S1 | — | — |
 | P11 | Enforced in backend middleware and service checks; tested at the API level | — | — | S1 | route guards + service checks | `tests/auth-staff.test.ts` |
-| P12 | Staff MFA: authenticator app with recovery codes (required: Q-27) | ST | Q-03 | S1 | `src/modules/auth/staff-auth.routes.ts` MFA setup/enable/verify, recovery codes; required (Q-27), built in S1; first enrolment only from a set-up link or invitation (`src/modules/auth/enrolment.ts`, migration 0006; S1.1, uncommitted, awaiting review) | `tests/auth-units.test.ts` TOTP; `tests/auth-staff.test.ts` staff MFA, "staff MFA first enrolment (S1.1)" A1–A17 |
+| P12 | Staff MFA: authenticator app with recovery codes (required: Q-27) | ST | Q-03 | S1 | `src/modules/auth/staff-auth.routes.ts` MFA setup/enable/verify, recovery codes; required (Q-27), built in S1; first enrolment only from a set-up link or invitation (`src/modules/auth/enrolment.ts`, migration 0006; S1.1, pushed by the owner in 212837b, 2026-11-29) | `tests/auth-units.test.ts` TOTP; `tests/auth-staff.test.ts` staff MFA, "staff MFA first enrolment (S1.1)" A1–A17 |
 | — | Audit log viewer with filters (`audit.view`) | ST | H7 | S1 | — | — |
 
 ## 13. Site settings (N1)

@@ -1,6 +1,6 @@
 # S1 Identity and Access: Acceptance Criteria
 
-Status (2026-11-29): S1 backend authentication **built and tested** (session 4). The five remaining steps below are **planned**. The owner approved their order and decisions D1–D6 in session 9. S1.1 is **implemented and tested locally (2026-11-29), uncommitted, waiting for the owner's review**: every criterion below has a passing named test (session 9 report); steps S1.2–S1.5 are refined and presented for approval when each one starts. A criterion counts as met only with evidence: a named test that ran and passed, or a recorded browser or manual check.
+Status (2026-11-29): S1 backend authentication **built and tested** (session 4). The owner approved the order of the five steps and decisions D1–D6 in session 9. **S1.1 and S1.2 are done**: every criterion below has a passing named test; committed and pushed by the owner in 212837b, 2026-11-29 (S1.2 hardening in b5f88c4). **S1.2b, S1.3, S1.4 and S1.5 are planned** and are refined and presented for approval when each one starts. A criterion counts as met only with evidence: a named test that ran and passed, or a recorded browser or manual check.
 
 Common to every step: `npm run check` passes in each repository the step touches. The OpenAPI document is regenerated, and both web apps' types are regenerated with no unexpected difference. Every new route is classified in the registry, and the inventory's Impl and Test columns are filled. The handoff and the session report are updated.
 
@@ -42,7 +42,7 @@ Done when A1–A18, A8b–A8f, A14b and A15b have evidence, `ACCOUNT_AND_SESSION
 
 ## S1.2 Admin portal: staff enrolment, invitation, sign-in and sign-out
 
-Status (2026-11-29, session 11): **implemented and tested locally, uncommitted, waiting for the owner's review.** Scope per owner decision C1: set-up link, invitation acceptance, sign-in, sign-out and route guards. Evidence: `admin/e2e/staff-auth.spec.ts` (E2E), the admin component tests, session 11 report.
+Status: **done**: implemented in session 11, committed and pushed by the owner in admin 8146a21 (with backend 212837b), 2026-11-29. Scope per owner decision C1: set-up link, invitation acceptance, sign-in, sign-out and route guards. Evidence: `admin/e2e/staff-auth.spec.ts` (E2E), the admin component tests, session 11 report.
 
 | # | Criterion | Evidence |
 |---|---|---|

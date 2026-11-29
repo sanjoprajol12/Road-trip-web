@@ -1,10 +1,33 @@
 # Development Handoff
 
-Last updated: 2026-11-29, session 15 (**S1.2 final hardening done: review findings M1–M3, L1, L2, N1 fixed, L3 and L4 documented as accepted debt; tested locally, uncommitted, waiting for the owner's review**). Sessions 9–14 were committed and pushed by the owner on 2026-11-29 at 21:18–21:19 (backend 212837b, frontend 8d0925d, admin 8146a21, each = `origin/develop`); only session 15's changes are uncommitted. The owner handles every commit and push.
+Last updated: 2026-11-29, session 16 (documentation and working-tree pass; no application code changed).
+
+## Current State (authoritative; everything below it is dated history)
+- **Repositories** (three separate repositories, all on `develop`, all clean and equal to `origin/develop` on 2026-11-29 after session 16's checks):
+  - backend Road-trip-web: **b5f88c4** ("fixed", 21:41): session 15. Before it, **212837b** ("fixed", 21:19): sessions 9–14.
+  - frontend Road-trip-front: **8d0925d** ("fixed", 21:18): regenerated API types. Clean.
+  - admin Road-trip-admin: **8146a21** ("fixed", 21:19): S1.2 screens, tests, CI. Clean.
+  - All three commits were made and pushed by the owner; none carries an attribution line.
+  - Note: session 16's brief expected session 15 to be uncommitted; it had already been committed and pushed as b5f88c4. Session 16's own edits (this file, three docs, its report) are the only uncommitted changes.
+- **Stages:** S1.1 (staff MFA first enrolment, backend) and S1.2 (admin enrolment, invitation, sign-in, sign-out, guards) are **implemented, hardened and pushed**; the one-time-link rate limit (30 per 10 minutes per IP) and encrypted email jobs (TD-28) are included. **S1.2b and S1.3 have not started.**
+- **Accepted technical debt:** L3 (the email key rotates only with `MFA_ENCRYPTION_KEY`), L4 (plain email jobs that are not valid messages are not sealed). Both in TD-28 and ACCOUNT_AND_SESSION_POLICY §4.
+- **Security gates:** the staff MFA first-enrolment fix is in `develop` (owner's review of the pushed code is the remaining formality before real staff accounts); **shared rate-limit storage (R1) is not built: one API instance only.** No real staff account exists.
+- **Deployment:** nothing deployed. When it happens: migrations → worker → API → stop old API processes → check query (ACCOUNT_AND_SESSION_POLICY §4). Never roll the API back below 212837b once real staff exist.
+- **Open items:** GitHub Actions results of the three pushes not observed (no `gh`; unauthenticated API rate-limited); WebKit not run locally; axe skipped in Firefox (Playwright crash); NVDA and VoiceOver not tested; dev database not migrated to 0006 (`npm run db:migrate`); admin `develop` commit 8a8c7f5 still has a Claude co-author trailer (owner decision); session 8 report missing.
+- **Next:** owner checks CI; then S1.2b (forgot/reset, password change, idle warning, permission navigation), after approval.
+
+## Session 16 (2026-11-29): documentation and working-tree pass
+- **Goal:** make this file's current state authoritative, clarify the deployment instructions, confirm the working trees, check the session 15 report. No application code.
+- **Found:** all three trees clean at b5f88c4 / 8d0925d / 8146a21 (session 15 already committed and pushed by the owner at 21:41).
+- **Changed:** `handoff.md` (this structure; obsolete states marked historical); ACCOUNT_AND_SESSION_POLICY §4 (versions, compatibility table, migration-first order, check query, remedies for remaining plain jobs, rollback restrictions including "never below S1.1 once real staff exist", draining time 15½–31 minutes from pg-boss's backoff formula); SYSTEM_ARCHITECTURE §8 (deploy order summary); TD-28 (pointer); report `reports/sessions/2026-11-29-session-16-docs-and-tree.html`.
+- **Verified from code:** API 882b703 never reads or writes `staff_sessions.purpose`, so migration 0006 is safe before the new API; pg-boss retry delay = 30 s × 2ⁿ × (1 + random), capped at 5 retries.
+
+> **Reading the entries below:** each session entry records the state **at its time**. Hashes such as 882b703, 44fb7ab and 951e681 and words like "uncommitted" or "waiting for review" are **historical**; the current state is the section above.
+
 
 ## Session 15 (2026-11-29): S1.2 final hardening (review findings)
 - **Goal:** fix the session 14 findings: M1–M3 (deployment order, legacy job clean-up, rotation/backup/rollback docs), L1 (no recipient in pg-boss error output), L2 + N1 (strict ciphertext parsing, missing tests); document L3 and L4 as accepted limits. No S1.2b or S1.3.
-- **Current state:** done and verified locally; **uncommitted, backend only** (10 files + this session's report). The owner's commits of sessions 9–14 ("fixed": backend 212837b, 47 files; frontend 8d0925d, 1 file; admin 8146a21, 44 files; no attribution lines) were already pushed when this session began, so all three trees were clean at its start; frontend and admin are still clean. GitHub Actions not observed (unauthenticated API rate-limited, no `gh`). Backup taken at the start (empty status lists, because the trees were clean): `~/.cache/mrn-s15-backup/`.
+- **Current state:** done and verified locally; **uncommitted, backend only** (10 files + this session's report) *(historical: committed and pushed by the owner as b5f88c4 at 21:41)*. The owner's commits of sessions 9–14 ("fixed": backend 212837b, 47 files; frontend 8d0925d, 1 file; admin 8146a21, 44 files; no attribution lines) were already pushed when this session began, so all three trees were clean at its start; frontend and admin are still clean. GitHub Actions not observed (unauthenticated API rate-limited, no `gh`). Backup taken at the start (empty status lists, because the trees were clean): `~/.cache/mrn-s15-backup/`.
 - **Code (backend only):** `src/modules/auth/crypto.ts` (`decrypt`: exactly three segments, canonical unpadded base64url, 12-byte IV, 16-byte tag); `src/jobs/email.ts` (`sanitizeMailError` + `deliverEmails`: a failed send is rethrown as `email delivery failed (code, smtp, stage)`, still retried); `src/worker.ts` (the plain-job sweep at start-up and every 10 minutes; a failed sweep is logged and retried; the pool closes on shutdown). No API or OpenAPI change.
 - **Tests:** `tests/auth-units.test.ts` (bit flips now assert the GCM authentication failure; new: 11/13-byte IV, 15/17-byte tag, fourth segment, invalid characters, padding, whitespace, a non-canonical tag that decodes to the same bytes); `tests/jobs.test.ts` (+2: a nodemailer-shaped refusal stores no recipient, reply, link or subject even with every own property copied as pg-boss does; delivery through the handler). Removing the canonical check, and rethrowing the raw error, each made its test fail (checked, restored).
 - **Docs:** ACCOUNT_AND_SESSION_POLICY §4 rewritten (what is stored, deployment order, rollback, rotation steps, backups, accepted limits; the inaccurate "nothing readable after failing" claim corrected), SYSTEM_ARCHITECTURE §8 (deploy order), TD-28 (hardening and accepted debt), acceptance A14b.
@@ -82,12 +105,12 @@ Last updated: 2026-11-29, session 15 (**S1.2 final hardening done: review findin
 - **Concurrency:** natural races always resolved "request first" (15/15), so two deterministic "reset wins" tests hold the account lock, confirm the request waits on it (`pg_stat_activity`), then reset. Removing the lock makes them fail (checked, then restored).
 - **Dev database not migrated** (instruction: test and E2E only). Run `npm run db:migrate` before `npm run dev`.
 
-## Known issues found in session 9 (not fixed; outside S1.1)
-- **(Fixed in session 13, pending review)** ~~Emailed links are stored in plain text in `pgboss.job`~~ while queued and for pg-boss's default 7 days after sending (`deleteAfterSeconds`). This affects every emailed link (rider confirmation 24 h, resets 30 min, invitations 72 h, and now S1.1 set-up links 15 min): anyone who can read the database can read live links. Options for the owner: (a) short retention for the email queue (small change, leaves the queued window); (b) encrypt the mail body in the job and decrypt in the worker (closes it). Console links are printed only to the terminal and never stored.
-- **(Fixed in session 13, pending review)** ~~Flaky unit test~~ `tests/auth-units.test.ts` "encrypts with AES-GCM and refuses tampering": it sets the ciphertext's last two characters to `AA`, which changes nothing in about 1 of 256 runs. Seen once in session 9; 30 reruns passed. Fix: flip a character to a value guaranteed to differ.
+## Known issues found in session 9 (historical list; status updated in session 16)
+- **(Fixed in session 13; pushed in 212837b, hardened in b5f88c4)** ~~Emailed links are stored in plain text in `pgboss.job`~~ while queued and for pg-boss's default 7 days after sending (`deleteAfterSeconds`). This affects every emailed link (rider confirmation 24 h, resets 30 min, invitations 72 h, and now S1.1 set-up links 15 min): anyone who can read the database can read live links. Options for the owner: (a) short retention for the email queue (small change, leaves the queued window); (b) encrypt the mail body in the job and decrypt in the worker (closes it). Console links are printed only to the terminal and never stored.
+- **(Fixed in session 13; pushed in 212837b)** ~~Flaky unit test~~ `tests/auth-units.test.ts` "encrypts with AES-GCM and refuses tampering": it sets the ciphertext's last two characters to `AA`, which changes nothing in about 1 of 256 runs. Seen once in session 9; 30 reruns passed. Fix: flip a character to a value guaranteed to differ.
 - **Session 8 HTML report missing** (not reconstructed).
 
-## Current State (read this first)
+## Historical: state after session 8 (superseded by the Current State at the top)
 - **Layout: three separate repositories, no combined repository** (owner, 2026-11-29). `backend/` → Road-trip-web, `frontend/` → Road-trip-front, `admin/` → Road-trip-admin, all on `develop`, all pushed by the owner and in sync with GitHub: Road-trip-web 152c711, Road-trip-front 44fb7ab, Road-trip-admin 951e681.
 - The combined repository built for R0 was **never pushed**; both local builds were deleted (nothing unique in them).
 - R0 cancelled (TD-26 reversed, Q-29 updated). The migration plan and scripts remain as a record.
@@ -97,12 +120,12 @@ Last updated: 2026-11-29, session 15 (**S1.2 final hardening done: review findin
 - Old Laravel/Vue folder `/var/www/html/Road-trip`: archived to `~/archives/Road-trip-old-laravel-2026-11-29.tar.gz` (41 MB, mode 600; every file and its three git repositories verified identical, including the 2 uncommitted admin changes and the local-only root repository), then deleted (owner decision, overrides Q-20 for the local copy).
 - **Note:** the three repositories are **public** on GitHub. The secret scans of all pushed history found no real secret.
 
-## Previous session notes (session 7, before the reversal)
+## Historical: session 7 notes (before the repository reversal; superseded)
 
-## Goal
+### Goal
 Apply the owner's migration approval up to, and not past, the final review: re-fetch and compare the remotes, rehearse again with pinned source commits and without legacy branches, build `my-ride-nepal` locally, inspect it fully, and present the final report. **No commits in the existing repositories** (owner instruction this session), no GitHub repository, no push.
 
-## Current State
+### State in session 7 (historical)
 **Completed and verified**
 - Remotes re-fetched: no change anywhere; every local `develop` is ahead and 0 behind its remote (plan §12).
 - Final rehearsal, pinned to backend 968335a, frontend 44fb7ab, admin 951e681, legacy branches excluded: verify 57/0, clean-clone app checks 0 failures; rollback re-verified (rehearsal deleted, originals' refs, status and `fsck` identical to the snapshot).
@@ -119,47 +142,47 @@ Apply the owner's migration approval up to, and not past, the final review: re-f
 - Staff MFA first-enrolment remediation (mandatory before any real staff account) and shared rate-limit counters (before multi-instance): **not implemented**.
 - **Not verified:** WebKit, GitHub Actions, live Pwned Passwords.
 
-## Active Files
+### Active Files
 - `/var/www/html/my-ride-nepal/` (new local repository, not pushed)
 - backend (uncommitted): `docs/architecture/{REPOSITORY_MIGRATION_PLAN.md,TECHNICAL_DECISIONS.md,IMPLEMENTATION_ROADMAP.md}`, `docs/architecture/r0-migration/`, `handoff.md`, `reports/sessions/2026-11-29-session-0{6,7}-*.html`
 
-## Changes Made
+### Changes Made
 - Scripts: legacy branches removed from `rehearse.sh`; source pins (`EXPECT_BACKEND/FRONTEND/ADMIN`) required; `verify.sh` checks that only `develop` exists and the legacy branches are still on GitHub in the originals; new `appcheck.sh` (clean-clone install/check per app, E2E, type drift, clean status).
 
-## Database Changes
+### Database Changes
 - None.
 
-## Tests
+### Tests
 All run on 2026-11-29 in this session: `git fetch`/`ls-remote` comparison; wrong-pin refusal; final rehearsal verify 57/0 and app checks 0 failures; rollback; actual build verify 57/0 and app checks 0 failures; blob comparisons for the API contract and application source.
 
-## Failed Attempts
+### Failed Attempts
 - The first app-check run of the final rehearsal failed with "Disk quota exceeded" in the scratch area (old disposable clones). It also showed that `appcheck.sh` counted an empty browser-test result and a failed `git status` as passes; both checks were hardened, the old clones deleted, and the run repeated: 0 failures.
 
-## Known Issues
+### Known Issues
 - Staff MFA trust on first use (session 7 note; fixed by S1.1 in session 9, pending review and commit); per-process rate limits (one API instance only, until R1).
 - ~~Pushed `develop` of Road-trip-front and Road-trip-admin still does not build from a clean clone~~ resolved: verified from fresh GitHub clones in session 9.
 - `my-ride-nepal` lacks this session's documentation until the docs commit there.
 
-## Next Steps
+### Next Steps
 1. **Owner:** review plan §12 (final report). **Claude waits.**
 2. **Owner:** create `sanjoprajol12/my-ride-nepal` (empty, private recommended) and run the push commands in §12; never `--force`.
 3. Then, with the owner's go-ahead: the docs commit in `my-ride-nepal`, fresh-clone verification, GitHub Actions observed, folder switch.
 4. Only after that: S1 admin screens with the MFA enrolment remediation, then S1 frontend screens.
 
-## Important Decisions
+### Important Decisions
 - Migration approved by the owner subject to final review (2026-11-29); legacy branches not imported.
 - No commits in the existing repositories this session (owner instruction).
 - Never `--force` or `--force-with-lease`; never rewrite published history; originals never deleted.
 
-## Earlier sessions (summary)
+## Historical: earlier sessions (summary)
 
 Session 6 (2026-11-29, `reports/sessions/2026-11-29-session-06-migration-rehearsal.html`): commits frontend 44fb7ab, admin 951e681 (CI `MFA_ENCRYPTION_KEY`), backend 968335a (docs); three rehearsal runs (with legacy branches), 56/0.
 
 Session 5 (2026-11-29, `reports/sessions/2026-11-29-session-05-commits-and-migration-plan.html`): local commits backend ee8e92c (S1), frontend 04d4830 and admin 669c959 (`.gitignore` fix + API client), clean-copy verified; Q-29 decided; migration plan; MFA-enrolment and rate-limit plans.
 
-Session 4 (2026-11-29, `reports/sessions/2026-11-29-session-04-accounts-and-sign-in.html`): Phase 4 verified; S1 backend built (rider and staff authentication, MFA, sessions, CSRF, suspension, invitations, roles, audit); the web apps' `.gitignore` defect found. See `reports/sessions/` for sessions 1–3. Session 3 (2026-11-27): Phase 4 backend foundation (registry, guards, audit, OpenAPI, worker), committed and pushed by the owner on 2026-11-29 as "fixed". The repository section below is the **current** layout; the owner approved replacing it with one parent repository (Q-29, TD-26), not yet executed.
+Session 4 (2026-11-29, `reports/sessions/2026-11-29-session-04-accounts-and-sign-in.html`): Phase 4 verified; S1 backend built (rider and staff authentication, MFA, sessions, CSRF, suspension, invitations, roles, audit); the web apps' `.gitignore` defect found. See `reports/sessions/` for sessions 1–3. Session 3 (2026-11-27): Phase 4 backend foundation (registry, guards, audit, OpenAPI, worker), committed and pushed by the owner on 2026-11-29 as "fixed". (Historical: at that time the section below was the current layout and a one-repository plan was approved; that plan was reversed in session 8. The three repositories remain.)
 
-## Repositories (2026-11-27, owner direction)
+## Historical: repositories as of 2026-11-27 (hashes superseded; the layout itself still holds)
 Three separate git repositories, connected only through the HTTP API, checked out side by side in `/var/www/html/Road-trip-node/`:
 
 | Folder | Remote | `develop` | Notes |

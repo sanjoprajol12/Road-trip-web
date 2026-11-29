@@ -169,7 +169,7 @@ src/
 ## 8. Deployment shape (nothing is deployed without approval)
 
 - **Backend:** one Node process for HTTP and one for the worker, behind HTTPS. Migrations run as a separate deploy step with the owner role. Health endpoints for the host's checks.
-- **Deploy order (email queue, session 15):** migrations, then the **worker**, then the API; roll back in the opposite order (API first, worker only after no sealed email job is waiting). The API and the worker need the same `MFA_ENCRYPTION_KEY`. Procedure, key rotation and backups: `docs/security/ACCOUNT_AND_SESSION_POLICY.md` §4.
+- **Deploy order (email queue, sessions 15–16):** migrations (safe with the old API), then the **worker**, then the API, then stop every old API process and run the check query; roll back the API first and the worker only once no sealed email job is waiting. Never roll the API back below S1.1 (`212837b`) once a real staff account exists. The API and the worker need the same `MFA_ENCRYPTION_KEY`. Compatibility table, check query, what to do with remaining plain jobs, rotation and backups: `docs/security/ACCOUNT_AND_SESSION_POLICY.md` §4.
 - **Frontends:** static `dist/` folders on any static host or CDN, with a rewrite of `/api/*` to the backend and an SPA fallback to `index.html`. Each has its own security headers.
 - **Scaling path:** the API runs as **one instance** until rate limits move to shared storage: today's counters are per process, so a second instance would double every limit (TD-19, `RATE_LIMIT_PLAN.md` in `docs/security/`). Then add backend instances behind the proxy. Sessions, jobs and files are already shared through PostgreSQL and object storage. Nothing needs Redis until measurements show it.
 

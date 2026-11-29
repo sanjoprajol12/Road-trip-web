@@ -30,7 +30,7 @@ Status: **approved** direction (2026-11-27). Tables are created stage by stage (
 
 ### 3.1 Identity: riders [J2–J4, G1, G2, G18]
 
-**Migration 0006 (S1.1, 2026-11-29, uncommitted, awaiting review):** `staff_tokens.purpose` also allows `mfa_enrol` (15-minute set-up links); `staff_sessions.purpose` text not null default `sign_in`, CHECK `sign_in`/`enrol`, and CHECK `purpose = 'sign_in' or mfa_verified_at is null` (an enrolment session never carries the second factor); `login_events.outcome` also allows `enrolment_required`. No grant changes. Reverse SQL tested on `myridenepal_test` (session 9 report).
+**Migration 0006 (S1.1, pushed by the owner in 212837b, 2026-11-29; not yet applied to the dev database):** `staff_tokens.purpose` also allows `mfa_enrol` (15-minute set-up links); `staff_sessions.purpose` text not null default `sign_in`, CHECK `sign_in`/`enrol`, and CHECK `purpose = 'sign_in' or mfa_verified_at is null` (an enrolment session never carries the second factor); `login_events.outcome` also allows `enrolment_required`. No grant changes. Reverse SQL tested on `myridenepal_test` (session 9 report).
 
 **As built (S1, migrations 0004–0005, 2026-11-29):** as below, with these differences (TD-25): no `csrf_token_hash` (the CSRF token is derived from the session token); sessions also hold `created_at`, `last_seen_at`, `confirmed_at` (recent password) and `ip_hmac`; `users` has `locale` (`en`/`ne`, Q-17) and `password_changed_at`; `deletion_scheduled_for` waits for S13; staff accounts have `mfa_last_step` (TOTP replay); there is no `permissions` table (keys live in the code registry); `linked_user_id` waits for the rider-link work. Built-in roles `admin` and `moderator` are seeded by 0005.
 | Table | Purpose and rules |

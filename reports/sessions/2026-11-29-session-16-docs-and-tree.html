@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Session 16: Docs and Tree</title>
+<style>
+  :root { --page:#ffffff; --surface:#f5f6f7; --line:#e1e4e8; --ink:#16181b; --muted:#575c63; --success:#2f6b3d; --warning:#8a5a00; --danger:#b42318; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--page); color:var(--ink); font:16px/1.55 system-ui, sans-serif; }
+  main { max-width:56rem; margin:0 auto; padding:32px 16px 64px; }
+  h1 { font-size:2rem; line-height:1.15; margin:0 0 4px; }
+  h2 { font-size:1.25rem; margin:40px 0 12px; padding-top:16px; border-top:1px solid var(--line); }
+  h3 { font-size:1.0625rem; margin:24px 0 8px; }
+  .meta { color:var(--muted); margin:0 0 24px; }
+  table { width:100%; border-collapse:collapse; font-size:.9375rem; }
+  th, td { text-align:left; vertical-align:top; padding:8px 12px; border-bottom:1px solid var(--line); }
+  th { font-size:.75rem; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); background:var(--surface); }
+  code { font-size:.875em; overflow-wrap:anywhere; }
+  .ok { color:var(--success); font-weight:600; }
+  .warn { color:var(--warning); font-weight:600; }
+  .bad { color:var(--danger); font-weight:600; }
+  ul, ol { padding-left:20px; }
+  @media (max-width: 640px) { table, thead, tbody, tr, th, td { display:block; } thead { display:none; } td { border:0; padding:4px 12px; } tr { border-bottom:1px solid var(--line); padding:8px 0; } }
+  .tag { display:inline-block; font-size:.75rem; font-weight:600; padding:1px 6px; border:1px solid var(--line); border-radius:2px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Session 16: Docs and Tree</h1>
+  <p class="meta">My Ride Nepal (Node rebuild) · <time datetime="2026-11-29">29 November 2026</time> · documentation and working-tree pass for S1.2 · no application code changed · nothing committed, pushed or deployed</p>
+
+  <h2>Goal</h2>
+  <p>Make the handoff's current state authoritative, mark obsolete states as historical, clarify the deployment instructions (worker and API compatibility, migration order, rollback, job checks, remaining plain jobs), inspect the three working trees, and check that the session 15 report matches the final state.</p>
+
+  <h2>Current State (found at the start, verified)</h2>
+  <table>
+    <thead><tr><th>Repository</th><th>HEAD = origin/develop</th><th>Working tree</th></tr></thead>
+    <tbody>
+      <tr><td>backend (Road-trip-web)</td><td><b>b5f88c4</b> ("fixed", 21:41: session 15, 11 paths), after <b>212837b</b> ("fixed", 21:19: sessions 9–14, 47 files)</td><td class="ok">clean before this session</td></tr>
+      <tr><td>frontend (Road-trip-front)</td><td><b>8d0925d</b> ("fixed", 21:18: regenerated API types)</td><td class="ok">clean</td></tr>
+      <tr><td>admin (Road-trip-admin)</td><td><b>8146a21</b> ("fixed", 21:19: S1.2 screens, tests, CI)</td><td class="ok">clean</td></tr>
+    </tbody>
+  </table>
+  <p class="warn">Difference from the brief: it expected session 15's 10 files and report to be uncommitted. They had already been committed and pushed by the owner as b5f88c4 (exactly those 11 paths, no attribution lines). The handoff records the actual state.</p>
+  <p>S1.1 and S1.2 are implemented, hardened and pushed. S1.2b and S1.3 have not started. L3 and L4 are accepted technical debt. R1 (shared rate limits) is not built: one API instance only.</p>
+
+  <h2>Active Files (changed in this session, backend only, uncommitted)</h2>
+  <ul>
+    <li><code>handoff.md</code>: a single authoritative "Current State" at the top; a session 16 entry; a note that session entries record their own time; older state sections retitled "Historical" (session 8 state, session 7 notes with their sub-sections demoted, earlier summary, 2026-11-27 repositories); the session 9 known-issue list and session 15 entry annotated with the commits that resolved them.</li>
+    <li><code>docs/security/ACCOUNT_AND_SESSION_POLICY.md</code> §4: version anchors, compatibility table, migration-first order, the check query, what to do with remaining plain jobs, rollback restrictions, draining time; status lines at §4 and §5 updated to the pushed commits; the outdated "remaining: plain links in pg-boss" sentence replaced.</li>
+    <li><code>docs/architecture/SYSTEM_ARCHITECTURE.md</code> §8: deploy-order summary updated.</li>
+    <li><code>docs/architecture/TECHNICAL_DECISIONS.md</code>: TD-28 deployment pointer.</li>
+    <li>Status lines only ("uncommitted, awaiting review" → the commit): <code>IMPLEMENTATION_ROADMAP.md</code> (S1 gate 1 met, sequence), <code>SECURITY_ARCHITECTURE.md</code>, <code>REQUIREMENTS_INVENTORY.md</code> (P12), <code>STAFF_MFA_ENROLMENT_REMEDIATION.md</code>, <code>API_DESIGN.md</code>, <code>DATABASE_DESIGN.md</code>, the S1 acceptance criteria (S1.1 and S1.2 done), <code>CLAUDE.md</code> (phase line).</li>
+    <li><code>reports/sessions/2026-11-29-session-15-s1-2-final-hardening.html</code>: a dated update note at the top (committed as b5f88c4); the rest left as the record.</li>
+    <li>This report.</li>
+  </ul>
+
+  <h2>Changes Made: deployment instructions</h2>
+  <ul>
+    <li><b>Compatibility, from the code:</b> API 882b703 or earlier writes plain jobs; 212837b or later writes sealed jobs only. Worker 882b703 or earlier reads plain only (every sealed job fails after 5 retries, its email never sent); 212837b or later reads both and seals older jobs (b5f88c4: also every 10 minutes). Migration 0006 only adds a column with a default and widens two checks, and the API at 882b703 never reads or writes <code>staff_sessions.purpose</code>: migrations first is safe. The worker needs no migration. Both processes need the same <code>MFA_ENCRYPTION_KEY</code>.</li>
+    <li><b>Order:</b> back up → migrations → new worker (stop the old one) → new API → stop every old API process → check query 10 minutes later → one API instance until R1.</li>
+    <li><b>If plain jobs remain:</b> waiting or finished plain jobs mean the sweep is not running (check the worker and its log; a restart sweeps at once); plain jobs that survive a sweep are not valid emails (L4): inspect without printing <code>data</code> and delete after review (statement given); pre-session-15 failed jobs may hold an address in <code>output</code> until retention ends.</li>
+    <li><b>Rollback:</b> API first. To 212837b: nothing else needed. To 882b703 or earlier: <b>reinstates password-only staff enrolment</b>, never once a real staff account exists, and resumes plain jobs. Worker only after no sealed job is <code>created</code>, <code>retry</code> or <code>active</code>; back to 212837b is safe. A restore from before session 13 brings back plain links; a restore needs the key current at backup time; no committed down-migration (restore is the supported way back).</li>
+    <li><b>Draining:</b> pg-boss's backoff is exponential with jitter (<code>retry_delay × 2ⁿ × (1 + random)</code>, read from <code>plans.js</code>): a job that keeps failing needs about 15½–31 minutes to reach <code>failed</code>.</li>
+  </ul>
+
+  <h2>Tests</h2>
+  <table>
+    <thead><tr><th>Check</th><th>Result</th></tr></thead>
+    <tbody>
+      <tr><td>Working trees (<code>git status</code>, <code>rev-parse</code> against <code>origin/develop</code>)</td><td class="ok">as in the table above</td></tr>
+      <tr><td>Stale status search in <code>docs/</code>, <code>CLAUDE.md</code>, <code>README.md</code> ("uncommitted", "awaiting review", "implemented locally", "tested locally")</td><td class="ok">12 statements found and corrected; 0 remain</td></tr>
+      <tr><td>Prettier on <code>docs/</code>, <code>handoff.md</code>, <code>CLAUDE.md</code></td><td class="ok">clean</td></tr>
+      <tr><td>The check query from policy §4 on <code>myridenepal_e2e</code> (read-only)</td><td class="ok">valid; one <code>completed</code> job, sealed; no plain email job</td></tr>
+      <tr><td>Every report path referenced in the handoff and docs exists</td><td class="ok">yes (this report written last)</td></tr>
+      <tr><td>HTML of the session 15 and 16 reports parses</td><td class="ok">yes</td></tr>
+      <tr><td>Application checks and browser tests</td><td>not repeated: no code, test or configuration changed (the changed files are excluded from the format check); last full run in session 15: all passing</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Failed Attempts</h2>
+  <ul>
+    <li>A first status search used a regular expression too complex for the shell's grep; repeated with Python.</li>
+    <li>The first draining-time estimate ("about 15 minutes") assumed plain doubling; pg-boss adds jitter of up to twice the delay. Corrected from its SQL to 15½–31 minutes.</li>
+  </ul>
+
+  <h2>Known Issues and concerns for the owner</h2>
+  <ul>
+    <li>GitHub Actions results of the three pushes are unknown (no <code>gh</code>; the unauthenticated API was rate-limited). Please check them.</li>
+    <li>Rolling the API back below 212837b reinstates password-only staff enrolment: never do it once a real staff account exists.</li>
+    <li>No committed down-migration for 0006; restore from backup is the rollback path.</li>
+    <li>Dev database not migrated to 0006; one API instance only until R1; axe skipped in Firefox; NVDA, VoiceOver and local WebKit untested; admin <code>develop</code> commit 8a8c7f5 has a Claude co-author trailer; session 8 report missing.</li>
+  </ul>
+
+  <h2>Next Steps</h2>
+  <ol>
+    <li>Owner: review and commit this session's documentation changes (backend only).</li>
+    <li>Owner: check the CI runs of 212837b, b5f88c4, 8d0925d and 8146a21.</li>
+    <li>Then S1.2b, after approval.</li>
+  </ol>
+</main>
+</body>
+</html>

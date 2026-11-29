@@ -29,6 +29,7 @@
 <main>
   <h1>S1.2 Final Hardening</h1>
   <p class="meta">My Ride Nepal (Node rebuild) · session 15 · <time datetime="2026-11-29">29 November 2026</time> · fixes for the session 14 review findings · tested locally, uncommitted, waiting for the owner's review · nothing committed, pushed or deployed</p>
+  <p class="meta"><b>Update (session 16, 2026-11-29):</b> after this report was written, the owner committed and pushed these changes as backend <b>b5f88c4</b> (21:41, "fixed", 10 files plus this report, no attribution lines). The "uncommitted" statements below describe the state when the report was written. Current state: <code>handoff.md</code>, top section.</p>
 
   <h2>Goal</h2>
   <p>Fix the findings of <code>2026-11-29-session-14-s1-2-final-review.html</code>: M1–M3 (deployment order, clean-up of plain email jobs, rotation, backup and rollback documentation), L1 (no recipient address in pg-boss's stored error), L2 and N1 (strict parsing of encrypted values, missing tests). Document L3 and L4 as accepted limitations without architectural change.</p>

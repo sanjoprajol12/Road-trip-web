@@ -15,7 +15,7 @@ A Node.js rebuild of My Ride Nepal, a motorcycle travel planning, rider knowledg
 - `Road-trip-web` and `Road-trip-admin` used to hold the old Laravel/Vue app. On 2026-11-27 the owner chose to **replace `develop`** with the Node code; the old code stays on `main` and on the backup branch `laravel-develop-2026-11-27`, and in the archive `~/archives/Road-trip-old-laravel-2026-11-29.tar.gz` (the local clones were deleted on 2026-11-29).
 
 ## Rules
-- Phase gates: do not start a phase or stage without owner approval of the previous one. Planning was approved and Phase 3 (foundation) completed on 2026-11-27; Phase 4 completed and was committed by the owner on 2026-11-29; S1 (identity and access) is in progress: backend done and pushed by the owner (2026-11-29); the screens are next, after the owner's go-ahead.
+- Phase gates: do not start a phase or stage without owner approval of the previous one. Planning was approved and Phase 3 (foundation) completed on 2026-11-27; Phase 4 completed and was committed by the owner on 2026-11-29; S1 (identity and access) is in progress: S1.1 (staff MFA first enrolment) and S1.2 (admin enrolment, invitation, sign-in, sign-out, guards) are done and pushed by the owner (backend 212837b + b5f88c4, frontend 8d0925d, admin 8146a21, 2026-11-29); S1.2b is next, after the owner's go-ahead. Current state: `handoff.md` top section.
 - The old app is a reference only (Q-20): never delete, modify or migrate its data. Any import goes through the S16 audit and plan, approved by the owner.
 - Verify a dependency (maintenance, licence, security, compatibility) before installing it, and record it in TD-24.
 - **Never `git push`** (owner rule, 2026-11-27): the owner pushes. When a push is needed, give the exact command.

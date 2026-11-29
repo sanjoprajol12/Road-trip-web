@@ -59,7 +59,7 @@ Changing the password, privilege changes (roles, invitations), deleting the acco
 
 ### 2.6 Staff MFA (Q-27, built in S1)
 
-TOTP (RFC 6238) with an AES-256-GCM encrypted secret, 10 single-use recovery codes (hashed), required for every staff member (no grace period); enrolment only from a single-use 15-minute set-up link or an accepted invitation, never from the password alone (S1.1, implemented and tested locally 2026-11-29, uncommitted, awaiting the owner's review; ACCOUNT_AND_SESSION_POLICY §5). A staff session stays "MFA pending" (10 minutes at most, accepted only by `/api/v1/admin/auth/*`) until the code is checked. Audited: enrolment, a recovery code used, a reset.
+TOTP (RFC 6238) with an AES-256-GCM encrypted secret, 10 single-use recovery codes (hashed), required for every staff member (no grace period); enrolment only from a single-use 15-minute set-up link or an accepted invitation, never from the password alone (S1.1, pushed by the owner in 212837b, 2026-11-29; ACCOUNT_AND_SESSION_POLICY §5). A staff session stays "MFA pending" (10 minutes at most, accepted only by `/api/v1/admin/auth/*`) until the code is checked. Audited: enrolment, a recovery code used, a reset.
 
 ### 2.7 Login activity
 
