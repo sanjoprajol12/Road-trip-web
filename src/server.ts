@@ -6,7 +6,13 @@ import { createLogger } from './logger.js';
 const env = loadEnv();
 const logger = createLogger(env.LOG_LEVEL);
 const database = createDatabase(env.DATABASE_URL);
-const app = createApp({ database, logger });
+const app = createApp({
+  database,
+  logger,
+  allowedOrigins: [env.APP_URL, env.ADMIN_URL],
+  rateLimitPerMinute: env.RATE_LIMIT_PER_MINUTE,
+  exposeDocs: env.NODE_ENV !== 'production',
+});
 
 const server = app.listen(env.PORT, () => logger.info({ port: env.PORT }, 'API listening'));
 

@@ -13,7 +13,9 @@ Express 5 + TypeScript (6.0) + Drizzle ORM + PostgreSQL 18. Independent app: its
 ```bash
 npm ci
 cp .env.example .env            # set MRN_APP_PASSWORD from .env.infra
-cp .env.test.example .env.test  # same password; database myridenepal_test
+cp .env.test.example .env.test  # app + owner passwords; database myridenepal_test
+cp .env.migrate.example .env.migrate   # owner role, dev database (migrations only)
+npm run db:migrate
 ```
 
 `DATABASE_URL` always uses the **app role `mrn_app`** (DML only). Migration credentials never go in these files (TD-05).
@@ -29,19 +31,41 @@ cp .env.test.example .env.test  # same password; database myridenepal_test
 | `npm run start:e2e`                           | run the build against the isolated `myridenepal_e2e` database on :4001 (`.env.e2e`), for the web apps' browser tests |
 | `npm run check`                               | everything CI runs: lint, typecheck, format, tests, build, production audit                                          |
 
-## Endpoints so far
+## Database and jobs
 
-| Path                   | Purpose                                                 |
-| ---------------------- | ------------------------------------------------------- |
-| `GET /health/live`     | the process is up (no database)                         |
-| `GET /health/ready`    | the database answers; 503 otherwise                     |
-| `GET /api/v1/health/*` | the same, reachable through the frontends' `/api` proxy |
+| Command                  | What it does                                                                                         |
+| ------------------------ | ---------------------------------------------------------------------------------------------------- |
+| `npm run db:generate`    | write a migration from the Drizzle schema (`src/database/schema.ts`); read the SQL before committing |
+| `npm run db:migrate`     | apply migrations to the dev database with the **owner** role (`.env.migrate`)                        |
+| `npm run db:migrate:e2e` | the same for `myridenepal_e2e` (`.env.migrate.e2e`)                                                  |
+| `npm run worker`         | background jobs (pg-boss): email sending today                                                       |
+| `npm run openapi`        | regenerate `openapi.json` after changing routes (a test fails if you forget)                         |
 
-Errors use one JSON shape: `{ "error": { "code", "message", "fields?", "requestId" } }`. Every response carries `X-Request-Id`.
+Tests migrate `myridenepal_test` themselves before running.
+
+## Adding a route
+
+Declare it on the registry in the module's `*.routes.ts` and add the module to `src/routes.ts`. Never call `app.get()` or `router.post()` yourself: `tests/route-registry.test.ts` fails if a route bypasses the registry.
+
+```ts
+api.route({
+  method: 'get',
+  path: '/api/v1/admin/audit-logs',
+  access: 'staff',
+  permission: 'audit.view',
+  summary: 'List audit entries',
+  tag: 'Audit',
+  query: z.object({ page: z.coerce.number().int().min(1).default(1) }),
+  response: { description: 'Entries', schema: auditPage },
+  handler: async ({ query }) => listAudit(query),
+});
+```
+
+The access class decides the guard (`system`, `public`, `rider`, `rider-write`, `staff` + permission). Staff routes must live under `/api/v1/admin/` and name a key from `src/common/authz/permissions.ts`. The response schema strips any field it does not list. Development API document: http://localhost:4000/api/docs/openapi.json.
 
 ## Layout
 
-`src/config` env schema · `src/database` Drizzle client · `src/middleware` error handling · `src/common` shared errors · `src/modules/<area>` features · `tests/` API tests.
+`src/config` env schema · `src/database` Drizzle client, schema index, migrator · `src/http/api.ts` route registry · `src/middleware` errors, origin check, rate limit · `src/common` audit, authz, mail, errors · `src/jobs` queue and jobs · `src/modules/<area>` features · `database/migrations` SQL · `tests/` API, database and job tests.
 
 ## Troubleshooting
 

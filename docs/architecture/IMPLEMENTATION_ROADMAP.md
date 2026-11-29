@@ -32,10 +32,20 @@ Status: **approved** (2026-11-27). The owner answered Q-01, Q-02, Q-20 and Q-22 
 | 3.7 | Playwright browsers installed, including WebKit system libraries (needs `sudo`, so the owner runs one command) | a smoke E2E runs in Chromium, Firefox and WebKit |
 | 3.8 | Independence check: stop any one app and the others keep working | written in the session report |
 
-## Phase 4: Backend foundation (L)
+## Phase 4: Backend foundation (L): **done 2026-11-27**
 
-| # | Task |
-|---|---|
+| # | Task | Result |
+|---|---|---|
+| 4.1 | First migrations | done: `0000_default_privileges` (DML-only default grants for `mrn_app`; EXECUTE revoked from PUBLIC), `0001_audit_logs`, `0002_audit_append_only` (revokes + triggers that refuse UPDATE/DELETE/TRUNCATE for every role), `0003_pgboss` (pg-boss schema installed by the owner, DML grants for the app). `pg_trgm` comes from the database init. **Moved:** provinces/districts reference data → S4, fetched from an official source then (not typed from memory). **Moved:** PostGIS waits for Q-15 |
+| 4.2 | Validation and errors | done: the route registry (`src/http/api.ts`) validates params, query (unknown keys refused) and body with Zod, reports every field, and filters responses through their schema. **Moved:** the pagination helper → the first list endpoint (S1) |
+| 4.3 | Sessions, CSRF, rate limit | done: origin check (CSRF layer 1), `/api` rate limit with JSON 429. **Moved to S1:** the session middleware and the CSRF token header, because they need the account and session tables. Until then every request is a guest (`guestIdentity`) |
+| 4.4 | Authorization core | done: permission registry (54 keys), `Identity` type, access classes `system` / `public` / `rider` / `rider-write` / `staff`, classification enforced at startup, route-registry test (no Express route outside the registry) |
+| 4.5 | Audit service | done: `recordAudit(tx, entry)`, IPs stored only as HMAC |
+| 4.6 | OpenAPI and types | done: `zod-openapi` document from the route schemas, `/api/docs/openapi.json` outside production, committed `openapi.json` with a drift test; `openapi-typescript` in both web apps (`npm run api:types`), with a CI drift check |
+| 4.7 | Worker and mail | done: `npm run worker` (pg-boss, no schema rights), `email.send` queue with retries, nodemailer over SMTP; tested end to end through Mailpit |
+| 4.8 | Privilege tests | done: `tests/database.test.ts` (no DDL, not superuser, audit append-only for the app and the owner) |
+
+---|---|
 | 4.1 | First migrations: roles and grants, extensions (`pg_trgm`, PostGIS if Q-15), `audit_logs` with its append-only trigger, `provinces`/`districts` reference data (source cited), the pg-boss schema |
 | 4.2 | `validate()` middleware, error types, response helpers, pagination helper |
 | 4.3 | Session middleware (audience by path), CSRF middleware, rate limiter |

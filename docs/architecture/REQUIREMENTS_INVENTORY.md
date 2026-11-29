@@ -138,7 +138,7 @@ Backend: contributions module (one table, one moderation pipeline), media, repor
 | H4 | `last_confirmed_on` on contributions, updated by rider confirmations and staff confirmations | R, MOD | C14 | S6 | — | — |
 | H5 | Moderation history per item, visible to moderators | MOD | H7 | S6 | — | — |
 | H6 | Corrections never silently rewrite a rider's text: staff request a correction, the author supplies it, staff notes are kept in separate fields | R, MOD | C13 | S6 | — | — |
-| H7 | Append-only audit history for staff decisions and security events | SYS | — | F | — | — |
+| H7 | Append-only audit history for staff decisions and security events | SYS | — | F | `src/common/audit/`, migrations 0001–0002 | `tests/database.test.ts` |
 | H8 | No unauthorized modification of any record (policy and ownership on every write) | all | G15 | all | — | — |
 | H9 | Repeat offenders: contribution rights suspended with a reason, without blocking other use (Q-08) | MOD | — | S6 | — | — |
 | H10 | Dangerous content handling: prioritised queue and a clear label | MOD | B11 | S6 | — | — |
@@ -267,7 +267,7 @@ Backend: rider auth, staff auth, sessions, verification claims. Frontend: sign-u
 | G12 | Only authorized reviewers decide (`verification.decide`; organizer and expert claims need `verification.decide_sensitive`) | ST | P1 | S3 | — | — |
 | G13 | Nobody reviews their own claim, contribution, guide or place suggestion | ST | Q-02 | S3 | — | — |
 | G14 | Riders never see who reviewed them | R | G10 | S3 | — | — |
-| G15 | Every protected endpoint authorizes on the server; a test fails if any route is unclassified | all | — | F | — | — |
+| G15 | Every protected endpoint authorizes on the server; a test fails if any route is unclassified | all | — | F | `src/http/api.ts` (route registry, classification at startup) | `tests/route-registry.test.ts` |
 | G16 | The last active administrator cannot lose the role or be deactivated (row lock) | ADM | P1 | S1 | — | — |
 | G17 | Private trips and private events are restricted at the API | all | — | S9, S10 | — | — |
 | G18 | Account suspension with a reason; the rider's sessions end | ST | — | S1 | — | — |
@@ -292,7 +292,7 @@ Confirmed by the owner on 2026-11-27: riders register publicly; staff have a sep
 | SA-7 | Rider credentials never grant staff access | — | — | S1 | — | — |
 | SA-8 | Separate staff sessions: own cookie, shorter idle and absolute lifetime, logout, sign out everywhere | — | — | S1 | — | — |
 | SA-9 | Separate staff password reset; tokens never cross audiences | — | — | S1 | — | — |
-| SA-10 | CSRF protection on every state-changing request; CORS closed by default | — | — | F | — | — |
+| SA-10 | CSRF protection on every state-changing request; CORS closed by default | — | — | F | partial: origin check and closed CORS; session-bound CSRF token in S1 | `tests/security.test.ts` |
 | SA-11 | Tests prove a rider cannot authenticate as staff | — | — | S1 | — | — |
 | — | Explicit, audited link between a staff account and its holder's rider account (only feeds the no-self-review rule) | ST | G13 | S1 | — | — |
 
@@ -369,9 +369,9 @@ Backend: CMS module (one entry pipeline for structured types), media library, me
 
 | ID | Requirement and expected behaviour | Roles | Depends | Stage | Impl | Test |
 |---|---|---|---|---|---|---|
-| X1 | Validation of every request body, query and parameter (Zod) | — | — | F | — | — |
-| X2 | Versioned migrations; constraints, foreign keys and indexes in the database | — | — | F | — | — |
-| X3 | Least-privilege database role for the running app (DML only); a separate owner role for migrations | — | — | F | — | — |
+| X1 | Validation of every request body, query and parameter (Zod) | — | — | F | `src/http/api.ts` (Zod params/query/body) | `tests/route-registry.test.ts` |
+| X2 | Versioned migrations; constraints, foreign keys and indexes in the database | — | — | F | `database/migrations/`, `src/database/migrate.ts` | applied by the test setup on every run |
+| X3 | Least-privilege database role for the running app (DML only); a separate owner role for migrations | — | — | F | `database/init.sh`, migration 0000 | `tests/database.test.ts` |
 | X4 | Loading, empty, error (with retry) and skeleton states on every data view | — | — | all | — | — |
 | X5 | Responsive at 360–1440 px with no horizontal scroll | — | — | all | — | — |
 | X6 | WCAG 2.2 AA accessibility (automated axe checks plus a manual keyboard and screen-reader pass) | — | — | all | — | — |
@@ -379,8 +379,8 @@ Backend: CMS module (one entry pipeline for structured types), media library, me
 | X8 | CI: lint, type-check, tests, build and dependency audit per app | — | — | F | `.github/workflows/ci.yml` in each repository; `npm run check` in each | local run passed 2026-11-27; GitHub run pending a remote |
 | X9 | Performance budgets (Core Web Vitals, bundle size, API p95) | — | — | S16 | — | — |
 | X10 | In-app notifications; email for important events (which events: settings S11) | R | — | S7 | — | — |
-| X11 | Rate limiting and abuse protection; CAPTCHA if approved (Q-25) | — | — | F | — | — |
-| X12 | API documentation (OpenAPI) generated from the same schemas the API validates with | — | — | F | — | — |
+| X11 | Rate limiting and abuse protection; CAPTCHA if approved (Q-25) | — | — | F | partial: `/api` rate limit, origin check; per-route limits come with their routes | `tests/security.test.ts` |
+| X12 | API documentation (OpenAPI) generated from the same schemas the API validates with | — | — | F | `src/modules/docs/openapi.ts`, `openapi.json`, web apps `npm run api:types` | `tests/openapi.test.ts`; CI type drift check |
 | I-1…I-8 | Three independent applications: own entry point, development command, build, environment and deployment configuration; business logic only in the backend (N8, MB §3) | — | — | F | partial: entry points, dev commands, builds, env files done; deployment configs (I-6) wait for the host (Q-19) | independence check 2026-11-27 (session-02 report); E2E per app |
 | — | Health endpoints (liveness, readiness including the database) (MB §12) | — | — | F | `backend/src/modules/health` | `backend/tests/foundation.test.ts`; E2E smoke in both frontends |
 | — | Structured logging without personal data; error monitoring strategy (MB §12) | — | — | F | — | — |

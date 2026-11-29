@@ -17,7 +17,9 @@ A Node.js rebuild of My Ride Nepal, a motorcycle travel planning, rider knowledg
 - Phase gates: do not start a phase or stage without owner approval of the previous one. Planning was approved and Phase 3 (foundation) completed on 2026-11-27; Phase 4 is next.
 - The old app is a reference only (Q-20): never delete, modify or migrate its data. Any import goes through the S16 audit and plan, approved by the owner.
 - Verify a dependency (maintenance, licence, security, compatibility) before installing it, and record it in TD-24.
-- No commits, pushes, deployments, purchases or new external services without the owner asking in that session. Commit each repository separately.
+- **Never `git push`** (owner rule, 2026-11-27): the owner pushes. When a push is needed, give the exact command.
+- **No Claude or AI attribution** in commits or PR text: no `Co-Authored-By` trailers (owner rule, 2026-11-27).
+- No commits, deployments, purchases or new external services without the owner asking in that session. Commit each repository separately.
 - New dependency → a line in `docs/architecture/TECHNICAL_DECISIONS.md` saying why.
 - Never invent content (destinations, routes, prices, distances, times, reviews, riders, photos). Dev seed rows have `is_dev_seed = true` and are labelled in the UI.
 - Business rules and authorization live only in the backend. Every route is classified; staff routes name a permission; foreign records answer 404.

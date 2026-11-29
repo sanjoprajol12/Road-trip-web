@@ -19,21 +19,31 @@
     "start:e2e": "node --env-file=.env.e2e dist/server.js",
     "db:up": "bash scripts/dev-infra.sh up",
     "db:down": "bash scripts/dev-infra.sh down",
-    "check": "npm run lint && npm run typecheck && npm run format:check && npm test && npm run build && npm audit --omit=dev --audit-level=moderate"
+    "check": "npm run lint && npm run typecheck && npm run format:check && npm test && npm run build && npm audit --omit=dev --audit-level=moderate",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "tsx --env-file=.env.migrate src/database/migrate.ts",
+    "worker": "tsx --env-file=.env src/worker.ts",
+    "openapi": "tsx src/openapi.ts",
+    "db:migrate:e2e": "tsx --env-file=.env.migrate.e2e src/database/migrate.ts"
   },
   "dependencies": {
     "drizzle-orm": "0.45.4",
     "express": "5.3.0",
+    "express-rate-limit": "8.7.5",
     "helmet": "8.3.0",
+    "nodemailer": "10.6.1",
     "pg": "8.23.1",
+    "pg-boss": "12.40.0",
     "pino": "10.4.0",
     "pino-http": "11.0.0",
-    "zod": "4.6.7"
+    "zod": "4.6.7",
+    "zod-openapi": "6.0.3"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
     "@types/express": "5.0.6",
     "@types/node": "24.19.4",
+    "@types/nodemailer": "8.0.2",
     "@types/pg": "8.23.1",
     "@types/supertest": "7.2.1",
     "drizzle-kit": "0.31.11",

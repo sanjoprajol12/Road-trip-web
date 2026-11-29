@@ -12,21 +12,19 @@ describe('health endpoints', () => {
     expect(res.body).toEqual({ data: { status: 'ok' } });
   });
 
-  it('reports readiness with a real database round trip', async () => {
-    const res = await request(app).get('/health/ready').expect(200);
-    expect(res.body).toEqual({ data: { status: 'ok', database: 'ok' } });
-  });
-
-  it('is also reachable under /api/v1 for the frontends', async () => {
-    await request(app).get('/api/v1/health/ready').expect(200);
+  it('reports readiness with a real database round trip, also under /api/v1', async () => {
+    for (const path of ['/health/ready', '/api/v1/health/ready']) {
+      const res = await request(app).get(path).expect(200);
+      expect(res.body).toEqual({ data: { status: 'ok', database: 'ok' } });
+    }
   });
 
   it('answers 503 when the database is unreachable', async () => {
     // Port 1 never has PostgreSQL listening; the URL keeps the test-database guard happy.
-    const broken = buildTestApp('postgres://mrn_app:x@127.0.0.1:1/myridenepal_test');
+    const broken = buildTestApp({ databaseUrl: 'postgres://mrn_app:x@127.0.0.1:1/myridenepal_test' });
     try {
       const res = await request(broken.app).get('/health/ready').expect(503);
-      expect(res.body.data.database).toBe('unreachable');
+      expect(res.body).toEqual({ data: { status: 'unavailable', database: 'unreachable' } });
     } finally {
       await broken.database.pool.end();
     }
@@ -42,7 +40,7 @@ describe('error format and headers', () => {
 
   it('rejects malformed JSON as 400 without leaking parser details', async () => {
     const res = await request(app)
-      .post('/health/live')
+      .post('/api/v1/anything')
       .set('Content-Type', 'application/json')
       .send('{"broken":')
       .expect(400);
@@ -51,7 +49,7 @@ describe('error format and headers', () => {
 
   it('rejects bodies over 100 KB with 413', async () => {
     const res = await request(app)
-      .post('/health/live')
+      .post('/api/v1/anything')
       .set('Content-Type', 'application/json')
       .send(JSON.stringify({ x: 'a'.repeat(110_000) }))
       .expect(413);
@@ -71,15 +69,19 @@ describe('environment validation', () => {
     DATABASE_URL: 'postgres://u:p@localhost:5442/db',
     APP_URL: 'http://localhost:5273',
     ADMIN_URL: 'http://localhost:5274',
+    IP_HMAC_SECRET: 'x'.repeat(32),
+    SMTP_HOST: 'localhost',
+    SMTP_PORT: '1035',
+    MAIL_FROM: 'test@example.test',
   };
 
   it('accepts a valid configuration and applies defaults', () => {
-    expect(loadEnv(valid)).toMatchObject({ PORT: 4000, NODE_ENV: 'development' });
+    expect(loadEnv(valid)).toMatchObject({ PORT: 4000, NODE_ENV: 'development', SMTP_SECURE: false });
   });
 
   it('names every missing or invalid variable', () => {
-    expect(() => loadEnv({ ...valid, DATABASE_URL: 'mysql://x', APP_URL: undefined })).toThrow(
-      /DATABASE_URL[\s\S]*APP_URL/,
+    expect(() => loadEnv({ ...valid, DATABASE_URL: 'mysql://x', IP_HMAC_SECRET: 'short' })).toThrow(
+      /DATABASE_URL[\s\S]*IP_HMAC_SECRET/,
     );
   });
 });

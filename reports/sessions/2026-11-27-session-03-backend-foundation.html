@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Session 3: Backend Foundation</title>
+<style>
+  :root { --page:#ffffff; --surface:#f5f6f7; --line:#e1e4e8; --ink:#16181b; --muted:#575c63; --success:#2f6b3d; --warning:#8a5a00; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--page); color:var(--ink); font:16px/1.55 system-ui, sans-serif; }
+  main { max-width:56rem; margin:0 auto; padding:32px 16px 64px; }
+  h1 { font-size:2rem; line-height:1.15; margin:0 0 4px; }
+  h2 { font-size:1.25rem; margin:40px 0 12px; padding-top:16px; border-top:1px solid var(--line); }
+  .meta { color:var(--muted); margin:0 0 24px; }
+  table { width:100%; border-collapse:collapse; font-size:.9375rem; }
+  th, td { text-align:left; vertical-align:top; padding:8px 12px; border-bottom:1px solid var(--line); }
+  th { font-size:.75rem; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); background:var(--surface); }
+  code { font-size:.875em; }
+  .ok { color:var(--success); font-weight:600; }
+  .warn { color:var(--warning); font-weight:600; }
+  ul, ol { padding-left:20px; }
+  @media (max-width: 640px) { table, thead, tbody, tr, th, td { display:block; } thead { display:none; } td { border:0; padding:4px 12px; } tr { border-bottom:1px solid var(--line); padding:8px 0; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Session 3: Backend Foundation</h1>
+  <p class="meta">My Ride Nepal (Node rebuild) · <time datetime="2026-11-27">27 November 2026</time> · Phase 4 · backend repository</p>
+
+  <h2>Objective</h2>
+  <p>Build the backend foundation every feature depends on: least-privilege migrations, an append-only audit log, a route registry that enforces authorization classes, validation and response filtering, CSRF origin checks, rate limiting, generated API documentation and types, and the background worker.</p>
+
+  <h2>Work completed</h2>
+  <table>
+    <thead><tr><th>Area</th><th>Result</th></tr></thead>
+    <tbody>
+      <tr><td>Migrations</td><td>Default DML-only grants for the app role; <code>audit_logs</code> with checks; append-only revokes and triggers (also stop the owner); pg-boss installed by the owner role</td></tr>
+      <tr><td>Route registry</td><td>Every route declares an access class; staff routes must sit under <code>/api/v1/admin/</code> and name a registry permission; Zod validation of params, query and body; response schemas strip unlisted fields</td></tr>
+      <tr><td>Security middleware</td><td>Origin check on state-changing requests; <code>/api</code> rate limit with JSON 429; every request is a guest until sessions arrive in S1</td></tr>
+      <tr><td>Audit service</td><td><code>recordAudit(tx, entry)</code>, written in the same transaction as the change; IPs stored only as an HMAC</td></tr>
+      <tr><td>OpenAPI</td><td>Generated from the route schemas with <code>zod-openapi</code>; served outside production; committed with a drift test</td></tr>
+      <tr><td>Web app types</td><td><code>openapi-typescript</code> in both web apps; generated types used by the health check; CI drift check</td></tr>
+      <tr><td>Worker</td><td>pg-boss with no schema rights; email queue with retries; nodemailer over SMTP</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Tests performed</h2>
+  <table>
+    <thead><tr><th>Check</th><th>Result</th></tr></thead>
+    <tbody>
+      <tr><td>Backend lint, typecheck, format, build, production audit</td><td class="ok">ok</td></tr>
+      <tr><td>Backend tests (real PostgreSQL, Mailpit)</td><td class="ok">38 passed</td></tr>
+      <tr><td>Privileges: no DDL, not superuser, audit append-only for app and owner</td><td class="ok">verified by tests</td></tr>
+      <tr><td>Email: queued job delivered through the worker to Mailpit</td><td class="ok">verified by test</td></tr>
+      <tr><td>Frontend and admin checks</td><td class="ok">ok, 3 tests each</td></tr>
+      <tr><td>E2E against the production-mode API (chromium, firefox, mobile)</td><td class="ok">9 + 9 passed</td></tr>
+      <tr><td>Generated types vs committed contract</td><td class="ok">identical</td></tr>
+      <tr><td>WebKit, GitHub CI</td><td class="warn">not run (owner sudo; no gh CLI)</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Failures and fixes</h2>
+  <ul>
+    <li>The audit test caught a real bug: the runtime database client used camelCase column names while the migrations use snake_case. Fixed at the single constructor all code now uses.</li>
+    <li>A pg-boss stop option that does not exist in version 12 (type error); replaced.</li>
+    <li>A first, inconclusive type-drift check was redone properly with hashes.</li>
+  </ul>
+
+  <h2>Moved on purpose</h2>
+  <ul>
+    <li>Session middleware and CSRF token: S1 (needs the account tables).</li>
+    <li>Provinces and districts: S4, from an official source, not from memory.</li>
+    <li>Pagination helper: with the first list endpoint.</li>
+  </ul>
+
+  <h2>Next steps</h2>
+  <ol>
+    <li>Owner approves committing and pushing the Phase 4 work.</li>
+    <li>Owner answers Q-17 (languages) and Q-27 (password and session policy).</li>
+    <li>Stage S1: identity and access.</li>
+  </ol>
+</main>
+</body>
+</html>

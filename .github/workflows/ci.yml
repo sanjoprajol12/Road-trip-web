@@ -13,6 +13,9 @@ jobs:
         env: { POSTGRES_PASSWORD: postgres }
         ports: ['5442:5432']
         options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 3s --health-retries 20
+      mail:
+        image: axllent/mailpit:v1.31.3
+        ports: ['8035:8025', '1035:1025']
     env:
       PGHOST: localhost
       PGPORT: 5442
@@ -22,6 +25,12 @@ jobs:
       NODE_ENV: test
       LOG_LEVEL: silent
       DATABASE_URL: postgres://mrn_app:ci-app-only@localhost:5442/myridenepal_test
+      MIGRATION_DATABASE_URL: postgres://mrn_owner:ci-owner-only@localhost:5442/myridenepal_test
+      IP_HMAC_SECRET: ci-only-ip-hmac-secret-0123456789abcdef
+      SMTP_HOST: 127.0.0.1
+      SMTP_PORT: 1035
+      MAIL_FROM: My Ride Nepal CI <ci@myridenepal.test>
+      MAILPIT_API_URL: http://127.0.0.1:8035
       APP_URL: http://localhost:5273
       ADMIN_URL: http://localhost:5274
     steps:
