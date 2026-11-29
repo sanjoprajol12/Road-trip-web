@@ -18,9 +18,9 @@ A Node.js rebuild of My Ride Nepal, a motorcycle travel planning, rider knowledg
 - Phase gates: do not start a phase or stage without owner approval of the previous one. Planning was approved and Phase 3 (foundation) completed on 2026-11-27; Phase 4 completed and was committed by the owner on 2026-11-29; S1 (identity and access) is in progress: S1.1 (staff MFA first enrolment) and S1.2 (admin enrolment, invitation, sign-in, sign-out, guards) are done and pushed by the owner (backend 212837b + b5f88c4, frontend 8d0925d, admin 8146a21, 2026-11-29); S1.2b is next, after the owner's go-ahead. Current state: `handoff.md` top section.
 - The old app is a reference only (Q-20): never delete, modify or migrate its data. Any import goes through the S16 audit and plan, approved by the owner.
 - Verify a dependency (maintenance, licence, security, compatibility) before installing it, and record it in TD-24.
-- **Never `git push`** (owner rule, 2026-11-27): the owner pushes. When a push is needed, give the exact command.
+- **Never `git commit` or `git push`, even if asked later** (owner rules, 2026-11-27 and 2026-11-29): the owner commits and pushes every repository. Leave changes uncommitted; when a commit or push is needed, give the exact files and commands.
 - **No Claude or AI attribution** in commits or PR text: no `Co-Authored-By` trailers (owner rule, 2026-11-27).
-- No commits, deployments, purchases or new external services without the owner asking in that session. Commit each repository separately.
+- No deployments, purchases or new external services without the owner asking in that session.
 - New dependency → a line in `docs/architecture/TECHNICAL_DECISIONS.md` saying why.
 - Never invent content (destinations, routes, prices, distances, times, reviews, riders, photos). Dev seed rows have `is_dev_seed = true` and are labelled in the UI.
 - Business rules and authorization live only in the backend. Every route is classified; staff routes name a permission; foreign records answer 404.
