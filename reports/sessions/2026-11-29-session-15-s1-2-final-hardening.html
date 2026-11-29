@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>S1.2 Final Hardening</title>
+<style>
+  :root { --page:#ffffff; --surface:#f5f6f7; --line:#e1e4e8; --ink:#16181b; --muted:#575c63; --success:#2f6b3d; --warning:#8a5a00; --danger:#b42318; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--page); color:var(--ink); font:16px/1.55 system-ui, sans-serif; }
+  main { max-width:56rem; margin:0 auto; padding:32px 16px 64px; }
+  h1 { font-size:2rem; line-height:1.15; margin:0 0 4px; }
+  h2 { font-size:1.25rem; margin:40px 0 12px; padding-top:16px; border-top:1px solid var(--line); }
+  h3 { font-size:1.0625rem; margin:24px 0 8px; }
+  .meta { color:var(--muted); margin:0 0 24px; }
+  table { width:100%; border-collapse:collapse; font-size:.9375rem; }
+  th, td { text-align:left; vertical-align:top; padding:8px 12px; border-bottom:1px solid var(--line); }
+  th { font-size:.75rem; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); background:var(--surface); }
+  code { font-size:.875em; overflow-wrap:anywhere; }
+  .ok { color:var(--success); font-weight:600; }
+  .warn { color:var(--warning); font-weight:600; }
+  .bad { color:var(--danger); font-weight:600; }
+  ul, ol { padding-left:20px; }
+  @media (max-width: 640px) { table, thead, tbody, tr, th, td { display:block; } thead { display:none; } td { border:0; padding:4px 12px; } tr { border-bottom:1px solid var(--line); padding:8px 0; } }
+  .tag { display:inline-block; font-size:.75rem; font-weight:600; padding:1px 6px; border:1px solid var(--line); border-radius:2px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>S1.2 Final Hardening</h1>
+  <p class="meta">My Ride Nepal (Node rebuild) · session 15 · <time datetime="2026-11-29">29 November 2026</time> · fixes for the session 14 review findings · tested locally, uncommitted, waiting for the owner's review · nothing committed, pushed or deployed</p>
+
+  <h2>Goal</h2>
+  <p>Fix the findings of <code>2026-11-29-session-14-s1-2-final-review.html</code>: M1–M3 (deployment order, clean-up of plain email jobs, rotation, backup and rollback documentation), L1 (no recipient address in pg-boss's stored error), L2 and N1 (strict parsing of encrypted values, missing tests). Document L3 and L4 as accepted limitations without architectural change.</p>
+
+  <h2>Current State</h2>
+  <ul>
+    <li>The owner committed and pushed sessions 9–14 before this session began (2026-11-29, 21:18–21:19, message "fixed", no attribution lines): backend <b>212837b</b> (47 files), frontend <b>8d0925d</b> (1 file), admin <b>8146a21</b> (44 files), each equal to <code>origin/develop</code>. All three trees were clean when this session started (backup: <code>~/.cache/mrn-s15-backup/</code>).</li>
+    <li><b>Uncommitted now: only this session's backend changes</b> (10 files and this report). Frontend and admin are clean.</li>
+    <li>GitHub Actions for those pushes were <b>not observed</b>: the unauthenticated GitHub API was rate-limited and there is no <code>gh</code> here.</li>
+    <li>Only the backend changed in this session. No API route or OpenAPI change.</li>
+    <li>Gates: S1.1 counts only after the owner's review and commit; rate limits stay in memory until R1 (one API instance). No real staff account; no production email; nothing deployed.</li>
+  </ul>
+
+  <h2>Plan (inspected first, then implemented)</h2>
+  <table>
+    <thead><tr><th>Finding</th><th>Change</th><th>Files</th></tr></thead>
+    <tbody>
+      <tr><td>M1, M3</td><td>Deployment order, rollback, rotation steps, backups, corrected claims</td><td><code>docs/security/ACCOUNT_AND_SESSION_POLICY.md</code> §4, <code>docs/architecture/SYSTEM_ARCHITECTURE.md</code> §8, TD-28</td></tr>
+      <tr><td>M2</td><td>The existing idempotent sweep also runs every 10 minutes</td><td><code>src/worker.ts</code></td></tr>
+      <tr><td>L1</td><td>A failed send is rethrown with code, SMTP status and stage only</td><td><code>src/jobs/email.ts</code></td></tr>
+      <tr><td>L2</td><td><code>decrypt</code>: exactly three canonical base64url segments</td><td><code>src/modules/auth/crypto.ts</code></td></tr>
+      <tr><td>N1</td><td>Assert the authentication failure; add length, segment and encoding cases</td><td><code>tests/auth-units.test.ts</code></td></tr>
+      <tr><td>L1 tests</td><td>A nodemailer-shaped refusal leaves no personal data</td><td><code>tests/jobs.test.ts</code></td></tr>
+      <tr><td>L3, L4</td><td>Accepted limitations and technical debt, no code change</td><td>policy §4, TD-28</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Changes Made</h2>
+  <ul>
+    <li><b>L2:</b> <code>decrypt</code> now requires exactly <code>iv.tag.ciphertext</code>, each part canonical unpadded base64url (the decoded bytes, re-encoded, must equal the text), a 12-byte IV and a 16-byte tag. Stored values written by <code>encrypt</code> are canonical: re-opened in the E2E database (88 TOTP secrets, 1 email job) and the test database (29 and 7), none refused.</li>
+    <li><b>L1:</b> <code>deliverEmails</code> (the job handler) catches a send failure and rethrows <code>email delivery failed (code EENVELOPE, smtp 550, stage RCPT TO)</code>: nodemailer's code, the SMTP status and the SMTP stage, each checked against a strict pattern. The message, the server's reply and the recipients are dropped. The job still fails and is retried as before.</li>
+    <li><b>M2:</b> the worker runs the plain-job sweep at start-up and every 10 minutes; a failed sweep is logged (no message content can be in it: its only parameters are the queue name, a job id and ciphertext) and retried next time; the pool is closed on shutdown.</li>
+    <li><b>M1, M3:</b> policy §4 now states what is stored in <code>data</code> and <code>output</code>, the required deployment order (worker first, then API, then stop old API processes, then a check query), rollback (API first, worker only once no sealed job waits), the 7 rotation steps, what happens to jobs sealed with an old key, key loss, backups, and the accepted limitations. The earlier claim "nothing readable stays … after failing" is corrected (jobs that failed before session 15 may still hold a recipient address until their retention ends).</li>
+    <li><b>L3, L4</b> recorded as accepted debt in TD-28 and policy §4.</li>
+  </ul>
+
+  <h2>Tests</h2>
+  <table>
+    <thead><tr><th>Check</th><th>Result</th></tr></thead>
+    <tbody>
+      <tr><td>AES-GCM: one flipped bit in every byte of IV, tag and ciphertext fails <b>authentication</b> (asserted by message)</td><td class="ok">passed</td></tr>
+      <tr><td>AES-GCM: 11- and 13-byte IV, 15- and 17-byte tag, a fourth segment, invalid characters, padding, whitespace, and a non-canonical tag that decodes to the same bytes: all "malformed ciphertext"; the canonical value still opens</td><td class="ok">passed</td></tr>
+      <tr><td>Email: a refusal shaped like nodemailer's (message, reply, <code>rejected</code>, <code>recipient</code>) is stored without the address, reply, link or subject, even with every own property copied as pg-boss does; connection errors keep their code; unexpected values become <code>unknown</code>/<code>none</code></td><td class="ok">passed</td></tr>
+      <tr><td>Email: delivery through the handler when sending succeeds</td><td class="ok">passed</td></tr>
+      <tr><td>Breakage checks: canonical check removed; raw error rethrown</td><td class="ok">each made its test fail; both files restored byte for byte</td></tr>
+      <tr><td><code>backend: npm run check</code></td><td class="ok">exit 0: 146 tests (143 + 3), typecheck, build, 0 vulnerabilities</td></tr>
+      <tr><td><code>frontend: npm run check</code>, <code>admin: npm run check</code></td><td class="ok">exit 0: 3 and 27 tests, production builds, 0 vulnerabilities</td></tr>
+      <tr><td>OpenAPI drift: <code>npm run openapi</code>, compare; types regenerated and compared</td><td class="ok">byte-identical; admin and frontend types identical</td></tr>
+      <tr><td>Browser E2E (Chromium, Firefox, mobile), fresh API and fixtures</td><td class="ok">admin 27 passed (fixture file deleted), frontend 9 passed</td></tr>
+      <tr><td>Built worker on <code>myridenepal_e2e</code>: a plain job queued <i>after</i> start-up (delayed, with a test link)</td><td class="ok">encrypted by the first 10-minute sweep (21:35:49, queued 21:25:49); the probe job was then deleted; no plain email job remains</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Failed Attempts</h2>
+  <ul>
+    <li>Two type errors in the new test code (an error typed as <code>void | Error</code>, a stub mailer's return type), caught by the type check and fixed; the runtime tests had passed.</li>
+  </ul>
+
+  <h2>Not verified</h2>
+  <ul>
+    <li>A refusal from a real SMTP server: only an error shaped like nodemailer's own (copied from its source) was used. Local Mailpit accepts every recipient.</li>
+    <li>A real overlap of an old (pre-session 13) and a new API process: the behaviour is derived from the code and the sweep test, not run as a deployment.</li>
+    <li>WebKit locally (system libraries missing); GitHub Actions (not observable from here).</li>
+    <li>Observation: a worker that had run about 12 minutes took 12–17 s to exit after SIGTERM (within pg-boss's 10-second graceful stop plus closing); a freshly started worker exits in 0.05 s with code 0. Not investigated further.</li>
+  </ul>
+
+  <h2>Known Issues</h2>
+  <ul>
+    <li>Accepted: L3 (the email key rotates only with <code>MFA_ENCRYPTION_KEY</code>), L4 (plain jobs that are not valid emails are not sealed).</li>
+    <li>Jobs that failed before this session may hold a recipient address in <code>output</code> until their retention ends (dev and E2E databases only so far).</li>
+    <li>Still open: rate limits in memory until R1; CI status of the pushes unknown; Claude co-author trailer on admin commit 8a8c7f5; axe skipped in Firefox (Playwright crash); NVDA and VoiceOver not tested; dev database not migrated to 0006; session 8 report missing.</li>
+  </ul>
+
+  <h2>Next Steps</h2>
+  <ol>
+    <li>Owner: review this session and commit the backend changes (frontend and admin have none).</li>
+    <li>Owner: check the GitHub Actions runs of the 21:18–21:19 pushes; admin CI can now find the pushed backend.</li>
+    <li>When deploying (later, with approval): follow policy §4: migrations, worker, API, stop old API processes, check query.</li>
+    <li>Then S1.2b, after approval.</li>
+  </ol>
+</main>
+</body>
+</html>

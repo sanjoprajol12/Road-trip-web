@@ -61,7 +61,8 @@ describe('secrets at rest', () => {
       for (let byte = 0; byte < length; byte++) {
         const altered = flipBit(sealed, part, byte);
         expect(altered).not.toBe(sealed);
-        expect(() => decrypt(altered, key)).toThrow();
+        // The GCM check itself rejects it (lengths and encoding are still valid).
+        expect(() => decrypt(altered, key)).toThrow(/unable to authenticate/);
       }
     expect(() => decrypt(sealed, 'cd'.repeat(32))).toThrow();
   });
@@ -73,6 +74,31 @@ describe('secrets at rest', () => {
     expect(() => decrypt([iv, short, data].join('.'), key)).toThrow('malformed ciphertext');
     expect(() => decrypt(`${iv}.${tag}`, key)).toThrow();
     expect(() => decrypt('not-sealed', key)).toThrow();
+  });
+
+  it('refuses wrong IV and tag lengths, extra segments, invalid characters and non-canonical encodings', () => {
+    const sealed = encrypt('JBSWY3DPEHPK3PXP', key);
+    const [iv, tag, data] = sealed.split('.') as [string, string, string];
+    const bytes = (p: string) => Buffer.from(p, 'base64url');
+    const enc = (b: Buffer) => b.toString('base64url');
+    const malformed = [
+      [enc(bytes(iv).subarray(0, 11)), tag, data], // 11-byte IV
+      [enc(Buffer.concat([bytes(iv), Buffer.from([0])])), tag, data], // 13-byte IV
+      [iv, enc(Buffer.concat([bytes(tag), Buffer.from([0])])), data], // 17-byte tag
+      [iv, enc(bytes(tag).subarray(0, 15)), data], // 15-byte tag
+      [iv, tag, data, 'extra'], // a fourth segment
+      [iv, tag, `${data}!!`], // characters outside base64url
+      [iv, tag, `${data}=`], // padding
+      [`${iv} `, tag, data], // whitespace
+    ].map((p) => p.join('.'));
+    // Non-canonical: a 16-byte tag is 22 characters with 4 unused bits; changing one decodes to the same bytes.
+    const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+    const last = tag.at(-1)!;
+    const twin = tag.slice(0, -1) + B64[B64.indexOf(last) ^ 1];
+    expect(bytes(twin).equals(bytes(tag))).toBe(true);
+    malformed.push([iv, twin, data].join('.'));
+    for (const v of malformed) expect(() => decrypt(v, key), v).toThrow('malformed ciphertext');
+    expect(decrypt(sealed, key)).toBe('JBSWY3DPEHPK3PXP'); // the canonical value still opens
   });
 
   it('derives a CSRF token that differs per session and does not reveal it', () => {

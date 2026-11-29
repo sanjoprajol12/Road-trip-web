@@ -33,13 +33,23 @@ export function encrypt(plain: string, keyHex: string): string {
   return [iv, cipher.getAuthTag(), data].map((b) => b.toString('base64url')).join('.');
 }
 
+// Canonical unpadded base64url only: Buffer.from() skips invalid characters and ignores unused bits, so
+// without this check several different strings would decode to the same value.
+const decodeCanonical = (part: string) => {
+  const bytes = Buffer.from(part, 'base64url');
+  return /^[A-Za-z0-9_-]*$/.test(part) && bytes.toString('base64url') === part ? bytes : null;
+};
+
 export function decrypt(sealed: string, keyHex: string): string {
-  const [iv, tag, data] = sealed.split('.').map((p) => Buffer.from(p, 'base64url'));
-  // A full 16-byte tag only: GCM would otherwise accept a truncated tag, which weakens authentication.
-  if (iv?.length !== 12 || tag?.length !== 16 || !data) throw new Error('malformed ciphertext');
+  const parts = sealed.split('.');
+  const [iv, tag, data] = parts.map(decodeCanonical);
+  // Exactly iv.tag.ciphertext, a 12-byte IV and a full 16-byte tag: GCM would otherwise accept a truncated
+  // tag, which weakens authentication.
+  if (parts.length !== 3 || iv?.length !== 12 || tag?.length !== 16 || !data)
+    throw new Error('malformed ciphertext');
   const decipher = createDecipheriv('aes-256-gcm', Buffer.from(keyHex, 'hex'), iv, { authTagLength: 16 });
   decipher.setAuthTag(tag);
-  return Buffer.concat([decipher.update(data!), decipher.final()]).toString('utf8');
+  return Buffer.concat([decipher.update(data), decipher.final()]).toString('utf8');
 }
 
 // ---- TOTP (RFC 6238: HMAC-SHA1, 6 digits, 30-second steps), what every authenticator app supports ----

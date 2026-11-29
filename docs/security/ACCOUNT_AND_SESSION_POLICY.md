@@ -51,15 +51,46 @@ Requests without a session (sign-in, sign-up, forgot, reset, invitation acceptan
 
 Links point only to `APP_URL` / `ADMIN_URL` from the environment, never to anything from the request. The token travels in the URL **fragment** (`#token=`), which browsers never send to a server or in a `Referer`. Proved by `auth-rider` "password recovery" and "email confirmation", `auth-staff` "staff password reset" and "invitations".
 
-**Emailed links at rest (session 13, 2026-11-29; implemented locally, uncommitted, awaiting review).** Every email is queued through pg-boss, whose `pgboss.job.data` used to hold the recipient, subject and text (with the live link) in plain JSON: up to 14 days while waiting, 7 days after sending, readable by anyone with the app role's database access. Now:
+**Emailed links at rest (sessions 13 and 15, 2026-11-29; implemented locally, uncommitted, awaiting review).** Every email is queued through pg-boss. Before session 13, `pgboss.job.data` held the recipient, subject and text (with the live link) in plain JSON: up to 14 days while waiting and 7 days after sending, readable by anyone with the app role's database access.
 
-- The job holds only `{ v: 1, sealed }`: the whole message as AES-256-GCM ciphertext (`encrypt`/`decrypt` in `crypto.ts`, Node's crypto; 12-byte random IV, 16-byte tag, the tag length enforced on decryption). Nothing readable stays in the table, also not after sending or failing.
-- **Key:** derived with HKDF-SHA256 (Node's `hkdfSync`) from `MFA_ENCRYPTION_KEY` under the label `mrn email job v1`: a different key from the TOTP secrets', no new setting. **Rotation:** rotating `MFA_ENCRYPTION_KEY` (which already means re-enrolling every staff authenticator) also rotates this key; let the email queue drain first (no `created` or `retry` email jobs), because a job sealed with the old key cannot be opened and fails after its retries, with no message content in the error.
-- **Retries and failures:** the worker decrypts at each attempt; a wrong key or an altered job fails with a fixed message that never contains the email. A failed job keeps only ciphertext. A JSON error never quotes the text.
-- **Older jobs:** jobs queued in plain text before this change are still delivered; at start-up the worker encrypts the waiting ones and deletes the finished ones (history only). Shown on `myridenepal_e2e`: one waiting plain job with a live link was encrypted, then delivered (Mailpit); no plain link remained.
-- Logs: no email content is logged by the API or the worker; pino-http does not log bodies.
+**What is stored now**
 
-Proved by `tests/jobs.test.ts` (ciphertext only in the table, wrong key, altered tag and ciphertext, not-JSON, older jobs delivered, sealing and deletion at start-up, delivery through the worker) and `tests/auth-units.test.ts` (every flipped bit refused, truncated tag refused).
+- `pgboss.job.data` holds only `{ v: 1, sealed }`: the whole message as AES-256-GCM ciphertext (`encrypt`/`decrypt` in `crypto.ts`, Node's crypto). `decrypt` accepts only exactly `iv.tag.ciphertext` in canonical unpadded base64url, with a 12-byte IV and a 16-byte tag (`authTagLength: 16`).
+- `pgboss.job.output` (the error of a failed attempt) holds only `email delivery failed (code …, smtp …, stage …)`: nodemailer's error code, the SMTP status and the SMTP stage. Its message, the server's reply and the recipient list are dropped (session 15), because pg-boss stores every own property of the error. Jobs that failed before session 15 may still carry a recipient address in `output` until their retention ends; they never carried the message body (a refused recipient fails before the body is sent).
+- A job that cannot be opened (wrong key, altered) fails with a fixed message without content. No email content is logged by the API or the worker; pino-http does not log bodies.
+
+**Key.** HKDF-SHA256 (Node's `hkdfSync`) from `MFA_ENCRYPTION_KEY`, label `mrn email job v1`: a different key from the TOTP secrets', no new setting. The API and the worker must have the **same** `MFA_ENCRYPTION_KEY`.
+
+**Deployment order (required).** The worker from before session 13 cannot read sealed jobs: each fails after its retries and the email (a set-up link, invitation, reset or confirmation) is never sent. Therefore:
+
+1. Back up the database; keep `MFA_ENCRYPTION_KEY` backed up separately (see Backups).
+2. Apply the migrations (`mrn_owner`).
+3. Deploy and start the **new worker first**. It delivers both formats, and at start-up and then every 10 minutes it encrypts waiting plain jobs and deletes finished plain ones.
+4. Deploy the new API, then stop every old API process. Plain jobs that an old API queues meanwhile are delivered and swept within 10 minutes.
+5. Check that nothing readable remains: `select state, count(*) from pgboss.job where name = 'email.send' and not (data ? 'sealed') group by state` returns no rows, or only `active` rows (swept once they finish).
+
+**Rollback.** Roll back the **API first**. Keep the new worker running until no sealed email job is `created`, `retry` or `active`; only then roll back the worker. A worker from before session 13 fails every sealed job. A database restored from before session 13 contains plain links in its job table (each token still expires on its own lifetime).
+
+**Rotating `MFA_ENCRYPTION_KEY`.** There is no re-encryption mechanism: old ciphertext is readable only with the old key. Rotation voids every staff authenticator (the TOTP secrets are encrypted with it) and changes the email key with it.
+
+1. Plan staff re-enrolment: everyone will need a new set-up link.
+2. Stop email producers: take the API out of service.
+3. Let the worker drain: wait until no `email.send` job is `created`, `retry` or `active`.
+4. Stop the worker.
+5. Set the new key in every API and worker environment (the same value everywhere) and in the secured key backup.
+6. Start the worker, then the API.
+7. Reset MFA for every staff account: `npm run staff -- reset-mfa --email …` prints a new set-up link.
+
+Jobs still sealed with the old key fail after 5 retries with a fixed message; their content is not recoverable without the old key, so the links they carried must be issued again (new set-up link, invitation or reset). **If the key is lost**, queued emails and every TOTP secret are unrecoverable.
+
+**Backups.** A database backup is readable only together with the `MFA_ENCRYPTION_KEY` that was current when it was taken: keep the key in a separate, access-controlled secret store with its own backup, never next to the database dump. Restoring a backup after a rotation leaves its queued emails and TOTP secrets unreadable with the new key. Backups taken before session 13 hold plain links in `pgboss.job`: treat them as sensitive until they age out.
+
+**Accepted limitations (owner review, session 15; technical debt in TD-28).**
+
+- **L3, coupled keys:** the email key cannot be rotated alone; rotating it means rotating `MFA_ENCRYPTION_KEY` and re-enrolling every staff member. A dedicated `EMAIL_JOB_KEY` can replace the derivation later without a format change (`v` marks the version).
+- **L4, foreign plain jobs:** a plain `email.send` job that is not a valid message (only possible through direct database writes) is not encrypted by the sweep; the worker fails it visibly, and it is deleted once finished.
+
+Proved by `tests/jobs.test.ts` (ciphertext only in the table; wrong key, altered tag and ciphertext, not-JSON; older jobs delivered; sealing and deletion; sanitised send failures; delivery through the worker) and `tests/auth-units.test.ts` (every flipped bit fails authentication; truncated or long tags and IVs, extra segments, invalid characters, padding and non-canonical encodings refused).
 
 ## 5. Staff MFA
 
