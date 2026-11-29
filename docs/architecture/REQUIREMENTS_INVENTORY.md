@@ -4,7 +4,7 @@ Date: 2026-11-27 (session 1, discovery); Impl and Test columns updated as stages
 
 ## Where these requirements come from
 
-This folder started empty. The requirements come from the existing Laravel/Vue implementation of My Ride Nepal at `/var/www/html/Road-trip/web/docs/`. They were read but not changed, and no code was copied. The owner confirmed on 2026-11-27 that this project is a **Node.js rebuild of that same product**.
+This folder started empty. (The old folder was archived and deleted on 2026-11-29: `~/archives/Road-trip-old-laravel-2026-11-29.tar.gz`; see Q-20.) The requirements come from the existing Laravel/Vue implementation of My Ride Nepal at `/var/www/html/Road-trip/web/docs/`. They were read but not changed, and no code was copied. The owner confirmed on 2026-11-27 that this project is a **Node.js rebuild of that same product**.
 
 | Code | Source document (in the existing project) |
 |---|---|

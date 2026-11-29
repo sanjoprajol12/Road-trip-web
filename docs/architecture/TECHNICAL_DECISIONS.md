@@ -10,7 +10,7 @@ Environment found on 2026-11-27: Node 24.18, npm 12.0, Docker 29, psql 18 client
 
 ## TD-01 Three independent applications in one repository
 
-- **Status (2026-11-29):** the repository part is **superseded by TD-26**: the owner approved **one parent repository** holding the three applications (Q-29). The independence rules below still apply unchanged. The "Repositories" bullet describes the layout as it was built on 2026-11-27 and stays until the migration (REPOSITORY_MIGRATION_PLAN.md) is executed; this heading was not updated when that bullet was written, which is how the discrepancy arose.
+- **Status (2026-11-29):** the repository part was superseded by TD-26, which the owner then **reversed the same day**: the three repositories below remain the layout. Earlier note:: the owner approved **one parent repository** holding the three applications (Q-29). The independence rules below still apply unchanged. The "Repositories" bullet describes the layout as it was built on 2026-11-27 and stays until the migration (REPOSITORY_MIGRATION_PLAN.md) is executed; this heading was not updated when that bullet was written, which is how the discrepancy arose.
 
 - **Context:** the brief requires `backend/`, `admin/` and `frontend/`, each with its own `package.json`, lockfile, configuration, tests, build and deployment. No npm workspaces and no shared runtime package.
 - **Decision:** three separate npm projects, **connected only through the HTTP API** (owner direction 2026-11-27, which replaced the earlier root `package.json` with convenience scripts). There is no root `package.json`, and no project reads, imports, builds or starts another project's files. Each has its own `.gitignore`, `npm run check` and CI workflow. Infrastructure that belongs to the database (local Docker setup, role and database init) lives in `backend/`, because the backend owns its database. Browser tests reach a running API by URL (`E2E_API_URL`).
@@ -264,6 +264,8 @@ Applies Q-17 and Q-27. Where it differs from an earlier entry, this entry wins; 
 - **Console command** `npm run staff` (development, through `tsx`) creates the first administrator or clears an authenticator. On a server run the built file: `node --env-file=.env dist/cli/staff.js …`.
 
 ## TD-26 One parent repository for the three applications (Q-29, owner decision 2026-11-29)
+
+- **Status: reversed (owner, 2026-11-29).** **Reversed by the owner (2026-11-29, later the same day): keep the three separate repositories** (Road-trip-web, Road-trip-front, Road-trip-admin). No combined repository is created or pushed; R0 is cancelled. The combined copy that was built locally was never pushed and is kept aside, unused, at `/var/www/html/Road-trip-node.combined-unused-2026-11-29`. TD-01's three-repository layout stays in force; the rest of this entry is kept as the record of what was planned.
 
 - **Decision:** one Git repository for the platform, with `backend/`, `frontend/` and `admin/` as independent applications, plus `docs/`, `reports/`, `handoff.md` and `CLAUDE.md` at the root. It is a single-platform repository, not a shared runtime package.
 - **Unchanged from TD-01:** separate `package.json`, lockfile, dependencies and TypeScript configuration per application; independent install, test, build and deployment; no npm workspaces, no root `package.json`, no shared package; communication only through the documented HTTP API (OpenAPI, generated types per web app).

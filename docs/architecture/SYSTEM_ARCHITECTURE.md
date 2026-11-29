@@ -60,7 +60,7 @@ Destination ──< Route ──< Segment ──< Observation (road report, serv
 | Talks to | PostgreSQL, SMTP, storage, providers | backend via `/api` proxy | backend via `/api` proxy |
 | Deploys as | a Node service + a worker process | static files + proxy rule | static files + proxy rule |
 
-Each has its own `package.json`, `package-lock.json`, `tsconfig.json`, `.env.example`, lint, tests, build and README. Stopping one never stops another. Today they are three separate Git repositories. The owner approved moving them into **one parent Git repository** (TD-26, 2026-11-29) as `backend/`, `frontend/` and `admin/`; the migration (`REPOSITORY_MIGRATION_PLAN.md`) is **not executed yet**. In either layout there is no root `package.json`, no workspace and no shared package: three independent applications. A frontend whose API is down shows its error states, not a blank page.
+Each has its own `package.json`, `package-lock.json`, `tsconfig.json`, `.env.example`, lint, tests, build and README. Stopping one never stops another. They are three separate Git repositories (TD-01; the one-repository plan TD-26 was reversed by the owner on 2026-11-29), with no root `package.json`, no workspace and no shared package. A frontend whose API is down shows its error states, not a blank page.
 
 ## 4. Backend structure
 

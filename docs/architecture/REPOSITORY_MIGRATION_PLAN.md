@@ -1,6 +1,6 @@
 # Repository Migration Plan: three repositories → one parent repository
 
-Status (2026-11-29): **migration approved by the owner subject to final review; the parent repository is built locally and verified (§12); the GitHub repository is not created and nothing is pushed.** Name: `my-ride-nepal`. **Legacy branches are not imported** (owner decision; §3). Decision Q-29 / TD-26: one parent Git repository holding three independent applications. Nothing in this plan has been executed. No repository is created, deleted or archived, no remote is changed, and nothing is pushed or force-pushed until the owner approves this plan and each gate below.
+Status: **cancelled by the owner (2026-11-29). Keep the three repositories; nothing was pushed.** This document is the record of the plan, the rehearsals and the build.
 
 ## 1. Starting point (read-only inventory, 2026-11-29)
 

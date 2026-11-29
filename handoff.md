@@ -1,6 +1,18 @@
 # Development Handoff
 
-Last updated: 2026-11-29, session 7 (final pinned rehearsal; actual parent repository built locally; final migration report). Report: `reports/sessions/2026-11-29-session-07-final-migration-report.html`.
+Last updated: 2026-11-29, session 8 (repository decision reversed: three repositories stay).
+
+## Current State (read this first)
+- **Layout: three separate repositories, no combined repository** (owner, 2026-11-29). `backend/` → Road-trip-web, `frontend/` → Road-trip-front, `admin/` → Road-trip-admin, all on `develop`, all pushed by the owner and in sync with GitHub: Road-trip-web 152c711, Road-trip-front 44fb7ab, Road-trip-admin 951e681.
+- The combined repository built for R0 was **never pushed**; both local builds were deleted (nothing unique in them).
+- R0 cancelled (TD-26 reversed, Q-29 updated). The migration plan and scripts remain as a record.
+- The docs recording this reversal, the old-app archive (Q-20) and the env template cleanup are committed in Road-trip-web (session 8 docs commit); the owner pushes it.
+- **Still outstanding:** staff MFA first-enrolment remediation (before any real staff account) and shared rate-limit counters (before multi-instance), both not implemented; S1 frontend and admin screens; WebKit, GitHub Actions and live Pwned Passwords not verified.
+- Env review: every variable is read by code; in `.env.test(.example)` `RATE_LIMIT_PER_MINUTE` and `BREACHED_PASSWORD_CHECK` are commented out (the tests override both; defaults apply); `SMTP_USER`/`SMTP_PASSWORD` added commented-out to `.env(.example)` for a future mail provider. Backend check after the change: 111 tests pass.
+- Old Laravel/Vue folder `/var/www/html/Road-trip`: archived to `~/archives/Road-trip-old-laravel-2026-11-29.tar.gz` (41 MB, mode 600; every file and its three git repositories verified identical, including the 2 uncommitted admin changes and the local-only root repository), then deleted (owner decision, overrides Q-20 for the local copy).
+- **Note:** the three repositories are **public** on GitHub. The secret scans of all pushed history found no real secret.
+
+## Previous session notes (session 7, before the reversal)
 
 ## Goal
 Apply the owner's migration approval up to, and not past, the final review: re-fetch and compare the remotes, rehearse again with pinned source commits and without legacy branches, build `my-ride-nepal` locally, inspect it fully, and present the final report. **No commits in the existing repositories** (owner instruction this session), no GitHub repository, no push.
