@@ -1,6 +1,6 @@
 # Development Handoff
 
-Last updated: 2026-11-29, session 18 (**S1.2b implemented and tested locally, uncommitted, waiting for the owner's review**).
+Last updated: 2026-11-29, session 20 (**S1.3 plan presented, waiting for the owner's approval; no code changed**).
 
 ## Current State (authoritative; everything below it is dated history)
 - **Repositories** (three separate repositories, all on `develop`, 2026-11-29 after session 19):
@@ -8,14 +8,23 @@ Last updated: 2026-11-29, session 18 (**S1.2b implemented and tested locally, un
   - frontend Road-trip-front: **6413a02** ("fix design", 22:43): regenerated API types for S1.2b. Before it, 8d0925d.
   - admin Road-trip-admin: **56a94a8** ("fixed design", 22:43): S1.2b screens, tests, E2E (28 files). Before it, 8146a21.
   - **S1.2b (sessions 17–18) was committed and pushed by the owner** in those three commits; none carries an attribution line. Every commit on `origin/develop` in the three repositories was made and pushed by the owner.
-  - The backend also has this handoff correction as one local commit on top of 5800c5d (session 19, not pushed; the owner pushes it).
+  - backend then **4e79b1a** (handoff correction; CI run 28 green) and **a82da09** ("remove auto commit": the CLAUDE.md commit rule), both pushed by the owner. Uncommitted now: this file and the session 20 report.
+  - **Rule (owner, 2026-11-29): Claude never commits or pushes, even if asked later** (CLAUDE.md, memory).
 - **Stages:** S1.1 (staff MFA first enrolment, backend) and S1.2 (admin enrolment, invitation, sign-in, sign-out, guards) are **implemented, hardened and pushed**; the one-time-link rate limit (30 per 10 minutes per IP) and encrypted email jobs (TD-28) are included. **S1.2b (forgot/reset, password change, time-limit warnings, permission navigation) is implemented, tested and pushed by the owner** (session 18, TD-29). **S1.3 has not started.**
 - **Accepted technical debt:** L3 (the email key rotates only with `MFA_ENCRYPTION_KEY`), L4 (plain email jobs that are not valid messages are not sealed). Both in TD-28 and ACCOUNT_AND_SESSION_POLICY §4.
 - **Security gates:** the staff MFA first-enrolment fix is in `develop` (owner's review of the pushed code is the remaining formality before real staff accounts); **shared rate-limit storage (R1) is not built: one API instance only.** No real staff account exists.
 - **Deployment:** nothing deployed. When it happens: migrations → worker → API → stop old API processes → check query (ACCOUNT_AND_SESSION_POLICY §4). Never roll the API back below 212837b once real staff exist.
 - **CI (verified in session 19 from the public Actions pages; the API was rate-limited):** the S1.2b pushes all **completed successfully**: backend run 27 (5800c5d), frontend run 6 (6413a02, `check` + `e2e`), admin run 14 (56a94a8, `check` + `e2e`; its browser tests use the new reset fixture, so they ran against the new backend). Earlier: backend runs 24–26, frontend run 5, admin run 13, all successful. Older failed runs exist only on superseded commits (frontend runs 1–3; admin runs 4–11). Job-level pages render with JavaScript, so per-job results were inferred from the run result (`e2e` needs `check`; any failed or skipped-by-failure job fails the run).
 - **Open items:** WebKit not run locally; axe skipped in Firefox (Playwright crash); NVDA and VoiceOver not tested; dev database not migrated to 0006 (`npm run db:migrate`); admin `develop` commit 8a8c7f5 still has a Claude co-author trailer (owner decision); session 8 report missing.
-- **Next:** GitHub Actions pass in all three repositories for S1.2b; **S1.3 stays on hold until the owner approves it.**
+- **Next:** the S1.3 plan (`reports/sessions/2026-11-29-session-20-s1-3-plan.html`) waits for approval and decisions F1–F8.
+
+## Session 20 (2026-11-29): S1.3 plan
+- **Goal:** audit S1.3 (admin management screens and role editing) and present its plan. No code.
+- **Found:** the API has staff list/invite/status/roles/sessions/reset/MFA reset, read-only roles, riders list/suspend/reinstate/sessions, audit log with filters; **missing:** role create/edit/delete and `GET /admin/permissions` (P2). Four staff routes need a recent password (403 `password_confirmation_required`). The staff list has no pagination; riders and audit do. The E2E fixtures have no administrator and no riders.
+- **Plan and decisions F1–F8:** session 20 report.
+
+## Session 19 (2026-11-29): owner's S1.2b commits, handoff correction, commit rule
+- The owner committed and pushed S1.2b (5800c5d, 6413a02, 56a94a8); CI green (runs 27, 6, 14). Claude's mistaken local commit e76cdd4 was replaced (approved Option 1) by 4e79b1a (handoff only), which the owner pushed (CI run 28 green). New owner rule: Claude never commits or pushes, even if asked; recorded in `CLAUDE.md` (owner commit a82da09) and memory.
 
 ## Session 18 (2026-11-29): S1.2b implementation
 - **Goal:** implement the approved S1.2b (E1–E6 and the owner's nine additional requirements); verify; no commits.

@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Session 20: S1.3 Plan</title>
+<style>
+  :root { --page:#ffffff; --surface:#f5f6f7; --line:#e1e4e8; --ink:#16181b; --muted:#575c63; --success:#2f6b3d; --warning:#8a5a00; --danger:#b42318; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--page); color:var(--ink); font:16px/1.55 system-ui, sans-serif; }
+  main { max-width:56rem; margin:0 auto; padding:32px 16px 64px; }
+  h1 { font-size:2rem; line-height:1.15; margin:0 0 4px; }
+  h2 { font-size:1.25rem; margin:40px 0 12px; padding-top:16px; border-top:1px solid var(--line); }
+  h3 { font-size:1.0625rem; margin:24px 0 8px; }
+  .meta { color:var(--muted); margin:0 0 24px; }
+  table { width:100%; border-collapse:collapse; font-size:.9375rem; }
+  th, td { text-align:left; vertical-align:top; padding:8px 12px; border-bottom:1px solid var(--line); }
+  th { font-size:.75rem; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); background:var(--surface); }
+  code { font-size:.875em; overflow-wrap:anywhere; }
+  .ok { color:var(--success); font-weight:600; }
+  .warn { color:var(--warning); font-weight:600; }
+  .bad { color:var(--danger); font-weight:600; }
+  ul, ol { padding-left:20px; }
+  @media (max-width: 640px) { table, thead, tbody, tr, th, td { display:block; } thead { display:none; } td { border:0; padding:4px 12px; } tr { border-bottom:1px solid var(--line); padding:8px 0; } }
+  .tag { display:inline-block; font-size:.75rem; font-weight:600; padding:1px 6px; border:1px solid var(--line); border-radius:2px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Session 20: S1.3 Plan</h1>
+  <p class="meta">My Ride Nepal (Node rebuild) · <time datetime="2026-11-29">29 November 2026</time> · admin management screens and role editing · plan presented, waiting for the owner's approval · no code changed · Claude does not commit or push (owner rule)</p>
+
+  <h2>Goal</h2>
+  <p>Audit S1.3 against the code and present its plan: role create, edit and delete (P2) with the permission list; staff, roles, riders and audit-log screens (C1–C4).</p>
+
+  <h2>Current State</h2>
+  <ul>
+    <li>backend a82da09, frontend 6413a02, admin 56a94a8, each equal to <code>origin/develop</code>; GitHub Actions green for the S1.2b commits (backend runs 27–28, frontend 6, admin 14).</li>
+    <li>Uncommitted: backend <code>handoff.md</code> and this report.</li>
+  </ul>
+
+  <h2>What exists (inspected)</h2>
+  <table>
+    <thead><tr><th>API</th><th>Permission</th><th>Notes</th></tr></thead>
+    <tbody>
+      <tr><td><code>GET /admin/staff</code></td><td>users.view</td><td>id, email, name, status, mfaEnrolled, roles, createdAt; <b>no pagination</b></td></tr>
+      <tr><td><code>POST /admin/staff/invitations</code></td><td>users.invite</td><td>email, name, roleIds; recent password; grant rule</td></tr>
+      <tr><td><code>PATCH /admin/staff/:id/status</code></td><td>users.manage_staff</td><td>status, reason; recent password; never yourself; last administrator kept</td></tr>
+      <tr><td><code>PUT /admin/staff/:id/roles</code></td><td>users.roles.manage</td><td>roleIds; recent password; their sessions end</td></tr>
+      <tr><td><code>POST /admin/staff/:id/sessions/revoke</code>, <code>/password-reset</code>, <code>/mfa/reset</code></td><td>users.sessions.revoke, users.password_reset, users.manage_staff</td><td>MFA reset needs a recent password and emails a set-up link</td></tr>
+      <tr><td><code>GET /admin/roles</code></td><td>users.view</td><td>id, slug, name, isSystem, permissions; <b>read-only</b></td></tr>
+      <tr><td><code>GET /admin/riders</code></td><td>users.view</td><td>page, perPage, status; email only with users.emails.view</td></tr>
+      <tr><td><code>POST /admin/riders/:id/suspend</code>, <code>/reinstate</code>, <code>/sessions/revoke</code></td><td>users.suspend, users.activate, users.sessions.revoke</td><td>suspend needs a reason</td></tr>
+      <tr><td><code>GET /admin/audit-logs</code></td><td>audit.view</td><td>page, perPage, action, subjectType, subjectId, actorId</td></tr>
+    </tbody>
+  </table>
+  <p><b>Missing (C1):</b> <code>GET /admin/permissions</code>; <code>POST</code>, <code>PATCH</code>, <code>DELETE /admin/roles</code>. Recent-password refusals answer 403 <code>password_confirmation_required</code>; <code>POST /admin/auth/confirm-password</code> exists. The E2E fixtures have no administrator and no riders. The admin app has the Dialog, navigation with permissions, the field and status components; no table, pagination or confirm-password flow yet.</p>
+
+  <h2>Recommended split</h2>
+  <ol>
+    <li><b>S1.3a</b>: backend role API (C1) and the Roles screen.</li>
+    <li><b>S1.3b</b>: Staff, Riders and Audit log screens (C2–C4).</li>
+  </ol>
+  <p>Each step is implemented, verified and reported separately for review.</p>
+
+  <h2>Decisions for the owner</h2>
+  <table>
+    <thead><tr><th>#</th><th>Question</th><th>Recommendation</th></tr></thead>
+    <tbody>
+      <tr><td>F1</td><td>Role API shape (an additive OpenAPI change, already in the approved C1 scope)</td><td><code>GET /admin/permissions</code> (<code>roles.manage</code> or <code>users.view</code>): the registry keys grouped by module. <code>POST /admin/roles</code> {name, permissions}: the slug is derived from the name (409 on a clash). <code>PATCH /admin/roles/:id</code> {name?, permissions?}: <code>admin</code> cannot be edited; <code>moderator</code> can (it is built in only against deletion). <code>DELETE /admin/roles/:id</code>: built-in roles refused; a role assigned to staff or to an open invitation refused (409). All three: <code>roles.manage</code>, recent password, the grant rule (nobody adds a permission they lack), audited with before and after. Permission changes apply at the holder's next request (permissions are read per request), so sessions do not end</td></tr>
+      <tr><td>F2</td><td>Permission names on screen (54 keys; Q-17: no hard-coded text)</td><td>Catalogue entries for the module names and the action words (about 30 strings), composed per key ("Users: suspend"); the key itself shown in small text. No invented descriptions</td></tr>
+      <tr><td>F3</td><td>E2E needs an administrator, target staff and riders</td><td>The E2E-only fixture script adds, per browser project, an enrolled administrator, two target staff accounts and two riders (same safeguards: <code>myridenepal_e2e</code> only, mode 0600, outside the repositories, deleted after)</td></tr>
+      <tr><td>F4</td><td>The last-administrator refusal cannot be reproduced reliably in E2E (administrators accumulate in the E2E database)</td><td>Backend tests keep proving the rule; E2E shows the refusal message using an intercepted 409 for that one request. Alternative: a fixture step that makes one administrator the only active one (it would interfere with parallel browser projects)</td></tr>
+      <tr><td>F5</td><td>Pending invitations (list, withdraw) are not in the API or in C1–C4</td><td>Leave out of S1.3</td></tr>
+      <tr><td>F6</td><td>Own-session list and "sign out everywhere" for yourself (deferred in E6)</td><td>Keep out of S1.3 unless you want them in S1.3b</td></tr>
+      <tr><td>F7</td><td>Completed-action feedback: the design system's Toast or an inline status line</td><td>An inline status line per page (<code>role="status"</code>), no new component; Toast when a later screen needs it</td></tr>
+      <tr><td>F8</td><td>The staff list has no pagination</td><td>Keep it unpaginated (staff counts are small); riders and audit log paginate with the page in the URL</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Planned screens (admin app)</h2>
+  <ul>
+    <li><b>Staff</b> (<code>/staff</code>, users.view): a table (name, email, status, MFA, roles) that stacks on phones; per-row actions shown only with the needed permission: change roles (a dialog listing roles, those you cannot grant disabled with the reason), suspend, deactivate or reactivate (reason, consequence named), sign out everywhere, send a reset link, reset MFA (consequence named). An "Invite" form (email, name, roles).</li>
+    <li><b>Roles</b> (<code>/roles</code>, users.view to view, roles.manage to change): the roles with their permission counts; create and edit with permissions grouped by module (permissions you lack disabled); delete with a confirmation that names the role.</li>
+    <li><b>Riders</b> (<code>/riders</code>, users.view): status filter and pagination in the URL; suspend (reason required), reinstate, sign out everywhere; email shown only when the API returns it.</li>
+    <li><b>Audit log</b> (<code>/audit</code>, audit.view): filters (action, subject type, subject id, actor id), pagination, <code>&lt;time&gt;</code> dates in Asia/Kathmandu, entry data shown as text.</li>
+    <li><b>Shared:</b> a recent-password dialog: on 403 <code>password_confirmation_required</code>, ask for the password (<code>confirm-password</code>), then repeat the action once; a ruled table that stacks on phones; pagination; every data state from DESIGN_SYSTEM §8 (loading, empty, empty after filtering with "Clear filters", error with retry and the request id, permission denied); the session read again after each write (the idle warning stays accurate); navigation items Staff, Roles, Riders (users.view), Audit log (audit.view).</li>
+  </ul>
+
+  <h2>Tests planned</h2>
+  <ul>
+    <li><b>Backend:</b> role create, edit and delete: 401, 403 (permission, recent password), 404, 409 (slug clash, built-in, assigned), validation, the grant rule for a non-administrator (privilege escalation), <code>admin</code> not editable, audit entries; the permission list.</li>
+    <li><b>Component:</b> each screen's states, the recent-password retry, the grant-rule disabling, the confirmations naming item and consequence, pagination and filters in the URL.</li>
+    <li><b>E2E (Chromium, Firefox, mobile):</b> invite; change roles; suspend and reinstate a rider; create and edit a role; the last-administrator refusal shown (F4); axe, keyboard, 360 px.</li>
+    <li>All checks in the three repositories, the OpenAPI drift check, production builds.</li>
+  </ul>
+
+  <h2>Active Files</h2>
+  <ul><li>Changed in this session: <code>handoff.md</code>, this report. No code.</li></ul>
+  <h2>Changes Made</h2>
+  <ul><li>The plan above; the handoff records the owner's commits a82da09 and 4e79b1a and the commit rule.</li></ul>
+  <h2>Tests</h2>
+  <ul><li>None run: no code changed.</li></ul>
+  <h2>Failed Attempts</h2>
+  <ul><li>None.</li></ul>
+  <h2>Known Issues</h2>
+  <ul><li>One API instance until R1; axe skipped in Firefox; NVDA and VoiceOver untested; dev database not migrated to 0006; admin commit 8a8c7f5 has a Claude co-author trailer; session 8 report missing.</li></ul>
+  <h2>Next Steps</h2>
+  <ol>
+    <li>Owner: approve the split and decide F1–F8.</li>
+    <li>Then S1.3a, verified and reported; Claude does not commit or push.</li>
+  </ol>
+</main>
+</body>
+</html>
