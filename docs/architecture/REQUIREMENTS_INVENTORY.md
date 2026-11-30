@@ -1,6 +1,6 @@
 # Requirements Inventory
 
-Date: 2026-11-27 (session 1, discovery); Impl and Test columns updated as stages finish (last: S1 backend, 2026-11-29). A row is done only when both are filled and the test ran.
+Date: 2026-11-27 (session 1, discovery); Impl and Test columns updated as stages finish (last: S1.3a roles, 2026-11-30). A row is done only when both are filled and the test ran.
 
 ## Where these requirements come from
 
@@ -300,8 +300,8 @@ Confirmed by the owner on 2026-11-27: riders register publicly; staff have a sep
 
 | ID | Requirement and expected behaviour | Roles | Depends | Stage | Impl | Test |
 |---|---|---|---|---|---|---|
-| P1 | Permissions at module and action level (view, create, edit, delete, publish, approve, manage), from a code registry | ADM | — | S1 | partial: code registry + `role_permissions`; role editing not built | `tests/auth-staff.test.ts` |
-| P2 | Create roles and assign permissions; nobody can grant a permission they lack; built-in roles protected | ADM | P1 | S1 | partial: grant rule (`assertCanGrant`); creating and editing roles not built | `tests/auth-staff.test.ts` "never lets anyone grant what they do not hold" |
+| P1 | Permissions at module and action level (view, create, edit, delete, publish, approve, manage), from a code registry | ADM | — | S1 | code registry + `role_permissions`; modules (`PERMISSION_MODULES`); `GET /admin/permissions`; role editor in the staff portal (S1.3a) | `tests/auth-staff.test.ts` "roles and the permission catalogue"; `tests/auth-units.test.ts` "roles (S1.3a)"; admin `RoleEditorPage.test.tsx` |
+| P2 | Create roles and assign permissions; nobody can grant a permission they lack; built-in roles protected | ADM | P1 | S1 | `roles.routes.ts` (create, edit, delete), `assertCanGrant`, `assertCanManageRole`; admin Roles screen (S1.3a, 2026-11-30) | `tests/auth-staff.test.ts` "roles and the permission catalogue (P2, S1.3a)" (9 tests) and "never lets anyone grant what they do not hold"; admin `RolesPage.test.tsx`, `RoleEditorPage.test.tsx`, `RecentPassword.test.tsx`; browser test `e2e/roles.spec.ts` (Chromium, Firefox, mobile; run in session 21 in a Linux container) |
 | P3 | Several roles per staff member; rights add up | ADM | P1 | S1 | `staffPermissions` (union of all roles) | `tests/auth-staff.test.ts` (invited moderator + extra role) |
 | P4 | Staff invitations: hashed single-use token, 72 h, password confirmation to send | ADM | — | S1 | `src/modules/admin/accounts.routes.ts` invitations (hashed, 72 h, single use, recent password) | `tests/auth-staff.test.ts` invitations |
 | P5 | Activate, deactivate and suspend staff, never yourself | ADM | — | S1 | `src/modules/admin/accounts.routes.ts` staff status (never yourself) | `tests/auth-staff.test.ts` "never acts on your own account", staff suspension |

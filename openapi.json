@@ -1548,31 +1548,6 @@
         }
       }
     },
-    "/api/v1/admin/roles": {
-      "get": {
-        "summary": "Roles and their permissions (admin holds every permission)",
-        "tags": ["Roles"],
-        "description": "Staff permission: `users.view`",
-        "responses": {
-          "200": {
-            "description": "Roles",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RoleList"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Not signed in"
-          },
-          "403": {
-            "description": "Not allowed"
-          }
-        }
-      }
-    },
     "/api/v1/admin/riders": {
       "get": {
         "summary": "Rider accounts, newest first. Emails only with users.emails.view",
@@ -1897,6 +1872,334 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AuditLogList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Not allowed"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/permissions": {
+      "get": {
+        "summary": "The permission catalogue: every registry key, grouped by module (for the role editor)",
+        "tags": ["Roles"],
+        "description": "Staff permission: `roles.manage`",
+        "responses": {
+          "200": {
+            "description": "Permissions by module",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PermissionCatalogue"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Not allowed"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/roles": {
+      "get": {
+        "summary": "Roles with their permissions and how many staff hold each (admin holds every permission)",
+        "tags": ["Roles"],
+        "description": "Staff permission: `roles.manage`",
+        "responses": {
+          "200": {
+            "description": "Roles",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoleList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Not allowed"
+          }
+        }
+      },
+      "post": {
+        "summary": "Create a role. Its slug comes from the name. You can only include permissions you hold (privilege escalation guard)",
+        "tags": ["Roles"],
+        "description": "Staff permission: `roles.manage`",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 60
+                  },
+                  "permissions": {
+                    "maxItems": 54,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "overview.view",
+                        "users.view",
+                        "users.emails.view",
+                        "users.invite",
+                        "users.activate",
+                        "users.suspend",
+                        "users.password_reset",
+                        "users.sessions.revoke",
+                        "users.roles.manage",
+                        "users.manage_staff",
+                        "users.deletions.view",
+                        "roles.manage",
+                        "audit.view",
+                        "verification.view",
+                        "verification.decide",
+                        "verification.decide_sensitive",
+                        "content.destinations.manage",
+                        "content.routes.manage",
+                        "content.services.manage",
+                        "places.manage",
+                        "places.publish",
+                        "places.review",
+                        "contributions.moderate",
+                        "moderation.evidence.view",
+                        "events.view",
+                        "events.cancel",
+                        "guides.manage",
+                        "guides.publish",
+                        "media.manage",
+                        "cms.home.edit",
+                        "cms.home.publish",
+                        "cms.pages.manage",
+                        "cms.faqs.manage",
+                        "cms.blog.manage",
+                        "cms.team.manage",
+                        "cms.promotions.manage",
+                        "cms.menus.manage",
+                        "cms.notices.manage",
+                        "cms.content.publish",
+                        "contact.view",
+                        "contact.manage",
+                        "settings.general.manage",
+                        "settings.branding.manage",
+                        "settings.social.manage",
+                        "settings.seo.manage",
+                        "settings.footer.manage",
+                        "settings.mail.manage",
+                        "settings.storage.manage",
+                        "settings.maps.manage",
+                        "settings.security.manage",
+                        "settings.trust.manage",
+                        "settings.registration.manage",
+                        "settings.maintenance.manage",
+                        "system.cache.manage"
+                      ]
+                    }
+                  }
+                },
+                "required": ["name", "permissions"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoleOne"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Not allowed"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/roles/{id}": {
+      "patch": {
+        "summary": "Rename a role or replace its permissions (never admin). Applies at each holder’s next request; no session ends",
+        "tags": ["Roles"],
+        "description": "Staff permission: `roles.manage`",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "required": true
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 60
+                  },
+                  "permissions": {
+                    "maxItems": 54,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "overview.view",
+                        "users.view",
+                        "users.emails.view",
+                        "users.invite",
+                        "users.activate",
+                        "users.suspend",
+                        "users.password_reset",
+                        "users.sessions.revoke",
+                        "users.roles.manage",
+                        "users.manage_staff",
+                        "users.deletions.view",
+                        "roles.manage",
+                        "audit.view",
+                        "verification.view",
+                        "verification.decide",
+                        "verification.decide_sensitive",
+                        "content.destinations.manage",
+                        "content.routes.manage",
+                        "content.services.manage",
+                        "places.manage",
+                        "places.publish",
+                        "places.review",
+                        "contributions.moderate",
+                        "moderation.evidence.view",
+                        "events.view",
+                        "events.cancel",
+                        "guides.manage",
+                        "guides.publish",
+                        "media.manage",
+                        "cms.home.edit",
+                        "cms.home.publish",
+                        "cms.pages.manage",
+                        "cms.faqs.manage",
+                        "cms.blog.manage",
+                        "cms.team.manage",
+                        "cms.promotions.manage",
+                        "cms.menus.manage",
+                        "cms.notices.manage",
+                        "cms.content.publish",
+                        "contact.view",
+                        "contact.manage",
+                        "settings.general.manage",
+                        "settings.branding.manage",
+                        "settings.social.manage",
+                        "settings.seo.manage",
+                        "settings.footer.manage",
+                        "settings.mail.manage",
+                        "settings.storage.manage",
+                        "settings.maps.manage",
+                        "settings.security.manage",
+                        "settings.trust.manage",
+                        "settings.registration.manage",
+                        "settings.maintenance.manage",
+                        "system.cache.manage"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoleOne"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Not allowed"
+          }
+        }
+      },
+      "delete": {
+        "summary": "Delete a role nobody holds and no open invitation offers. Built-in roles (admin, moderator) are never deleted",
+        "tags": ["Roles"],
+        "description": "Staff permission: `roles.manage`",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "const": "ok"
+                        }
+                      },
+                      "required": ["status"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["data"],
+                  "additionalProperties": false
                 }
               }
             }
@@ -2391,43 +2694,6 @@
         "required": ["data"],
         "additionalProperties": false
       },
-      "RoleList": {
-        "type": "object",
-        "properties": {
-          "data": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "id": {
-                  "type": "string",
-                  "format": "uuid",
-                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                },
-                "slug": {
-                  "type": "string"
-                },
-                "name": {
-                  "type": "string"
-                },
-                "isSystem": {
-                  "type": "boolean"
-                },
-                "permissions": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                }
-              },
-              "required": ["id", "slug", "name", "isSystem", "permissions"],
-              "additionalProperties": false
-            }
-          }
-        },
-        "required": ["data"],
-        "additionalProperties": false
-      },
       "RiderAdminList": {
         "type": "object",
         "properties": {
@@ -2564,6 +2830,215 @@
           }
         },
         "required": ["data", "meta"],
+        "additionalProperties": false
+      },
+      "PermissionCatalogue": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "module": {
+                  "type": "string",
+                  "enum": [
+                    "overview",
+                    "users",
+                    "roles",
+                    "audit",
+                    "verification",
+                    "content",
+                    "places",
+                    "contributions",
+                    "events",
+                    "guides",
+                    "media",
+                    "cms",
+                    "contact",
+                    "settings"
+                  ]
+                },
+                "permissions": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "overview.view",
+                      "users.view",
+                      "users.emails.view",
+                      "users.invite",
+                      "users.activate",
+                      "users.suspend",
+                      "users.password_reset",
+                      "users.sessions.revoke",
+                      "users.roles.manage",
+                      "users.manage_staff",
+                      "users.deletions.view",
+                      "roles.manage",
+                      "audit.view",
+                      "verification.view",
+                      "verification.decide",
+                      "verification.decide_sensitive",
+                      "content.destinations.manage",
+                      "content.routes.manage",
+                      "content.services.manage",
+                      "places.manage",
+                      "places.publish",
+                      "places.review",
+                      "contributions.moderate",
+                      "moderation.evidence.view",
+                      "events.view",
+                      "events.cancel",
+                      "guides.manage",
+                      "guides.publish",
+                      "media.manage",
+                      "cms.home.edit",
+                      "cms.home.publish",
+                      "cms.pages.manage",
+                      "cms.faqs.manage",
+                      "cms.blog.manage",
+                      "cms.team.manage",
+                      "cms.promotions.manage",
+                      "cms.menus.manage",
+                      "cms.notices.manage",
+                      "cms.content.publish",
+                      "contact.view",
+                      "contact.manage",
+                      "settings.general.manage",
+                      "settings.branding.manage",
+                      "settings.social.manage",
+                      "settings.seo.manage",
+                      "settings.footer.manage",
+                      "settings.mail.manage",
+                      "settings.storage.manage",
+                      "settings.maps.manage",
+                      "settings.security.manage",
+                      "settings.trust.manage",
+                      "settings.registration.manage",
+                      "settings.maintenance.manage",
+                      "system.cache.manage"
+                    ]
+                  }
+                }
+              },
+              "required": ["module", "permissions"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["data"],
+        "additionalProperties": false
+      },
+      "RoleList": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Role"
+            }
+          }
+        },
+        "required": ["data"],
+        "additionalProperties": false
+      },
+      "Role": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "isSystem": {
+            "type": "boolean"
+          },
+          "permissions": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "overview.view",
+                "users.view",
+                "users.emails.view",
+                "users.invite",
+                "users.activate",
+                "users.suspend",
+                "users.password_reset",
+                "users.sessions.revoke",
+                "users.roles.manage",
+                "users.manage_staff",
+                "users.deletions.view",
+                "roles.manage",
+                "audit.view",
+                "verification.view",
+                "verification.decide",
+                "verification.decide_sensitive",
+                "content.destinations.manage",
+                "content.routes.manage",
+                "content.services.manage",
+                "places.manage",
+                "places.publish",
+                "places.review",
+                "contributions.moderate",
+                "moderation.evidence.view",
+                "events.view",
+                "events.cancel",
+                "guides.manage",
+                "guides.publish",
+                "media.manage",
+                "cms.home.edit",
+                "cms.home.publish",
+                "cms.pages.manage",
+                "cms.faqs.manage",
+                "cms.blog.manage",
+                "cms.team.manage",
+                "cms.promotions.manage",
+                "cms.menus.manage",
+                "cms.notices.manage",
+                "cms.content.publish",
+                "contact.view",
+                "contact.manage",
+                "settings.general.manage",
+                "settings.branding.manage",
+                "settings.social.manage",
+                "settings.seo.manage",
+                "settings.footer.manage",
+                "settings.mail.manage",
+                "settings.storage.manage",
+                "settings.maps.manage",
+                "settings.security.manage",
+                "settings.trust.manage",
+                "settings.registration.manage",
+                "settings.maintenance.manage",
+                "system.cache.manage"
+              ]
+            }
+          },
+          "staffCount": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": ["id", "slug", "name", "isSystem", "permissions", "staffCount"],
+        "additionalProperties": false
+      },
+      "RoleOne": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/Role"
+          }
+        },
+        "required": ["data"],
         "additionalProperties": false
       }
     }

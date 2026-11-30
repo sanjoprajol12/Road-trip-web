@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Session 21: S1.3a Roles</title>
+<style>
+  :root { --page:#ffffff; --surface:#f5f6f7; --line:#e1e4e8; --ink:#16181b; --muted:#575c63; --success:#2f6b3d; --warning:#8a5a00; --danger:#b42318; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--page); color:var(--ink); font:16px/1.55 system-ui, sans-serif; }
+  main { max-width:56rem; margin:0 auto; padding:32px 16px 64px; }
+  h1 { font-size:2rem; line-height:1.15; margin:0 0 4px; }
+  h2 { font-size:1.25rem; margin:40px 0 12px; padding-top:16px; border-top:1px solid var(--line); }
+  h3 { font-size:1.0625rem; margin:24px 0 8px; }
+  .meta { color:var(--muted); margin:0 0 24px; }
+  table { width:100%; border-collapse:collapse; font-size:.9375rem; }
+  th, td { text-align:left; vertical-align:top; padding:8px 12px; border-bottom:1px solid var(--line); }
+  th { font-size:.75rem; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); background:var(--surface); }
+  code { font-size:.875em; overflow-wrap:anywhere; }
+  .ok { color:var(--success); font-weight:600; }
+  .warn { color:var(--warning); font-weight:600; }
+  .bad { color:var(--danger); font-weight:600; }
+  ul, ol { padding-left:20px; }
+  @media (max-width: 640px) { table, thead, tbody, tr, th, td { display:block; } thead { display:none; } td { border:0; padding:4px 12px; } tr { border-bottom:1px solid var(--line); padding:8px 0; } }
+  .tag { display:inline-block; font-size:.75rem; font-weight:600; padding:1px 6px; border:1px solid var(--line); border-radius:2px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Session 21: S1.3a Roles</h1>
+  <p class="meta">My Ride Nepal (Node rebuild) · <time datetime="2026-11-30">30 November 2026</time> · role API, permission catalogue and Roles screen · implemented and tested, uncommitted · admin browser tests run in a Linux container (48/48 passed across runs) · waiting for the owner's review · S1.3b not started · Claude does not commit or push (owner rule)</p>
+
+  <h2>Goal</h2>
+  <p>Implement the approved S1.3a: the role API and permission catalogue (P2), the Roles management screen, every F1 rule and the owner's eight additional requirements, with backend, component and browser tests, OpenAPI, generated types and documentation. S1.3b (Staff, Riders, Audit log screens) is out of scope and was not started.</p>
+
+  <h2>Current State</h2>
+  <ul>
+    <li>Start: backend a82da09, frontend 6413a02, admin 56a94a8, each equal to <code>origin/develop</code>; baseline backend tests 152/152 green.</li>
+    <li>End: all S1.3a changes uncommitted in the three repositories. No branch, tag, commit, push or Git configuration change.</li>
+    <li>Also uncommitted in the backend, <b>not from this session</b>: <code>scripts/dev-infra.sh</code> and <code>src/database/migrate.ts</code> (the owner's Windows-setup fixes of 2026-11-30), and the session 20 report.</li>
+    <li>Docker Desktop crashed once (Windows: "The paging file is too small") and was restarted; PostgreSQL and Mailpit came back with it. The machine has about 7.5 GB of RAM and was below 1.4 GB free throughout.</li>
+    <li>The owner then asked to continue the work without any Git action; the browser tests were run in that second half.</li>
+  </ul>
+
+  <h2>Decisions taken by the owner this session</h2>
+  <table>
+    <thead><tr><th>Question</th><th>Decision</th><th>Effect</th></tr></thead>
+    <tbody>
+      <tr><td>Requirement 1: which permission protects role and permission reads (F1 said <code>roles.manage</code> or <code>users.view</code>; the registry allows one key per route)</td><td><b><code>roles.manage</code> for both</b></td><td><code>GET /admin/roles</code> moved from <code>users.view</code> to <code>roles.manage</code>: moderators can no longer read roles. The Roles screen and its navigation item need <code>roles.manage</code>. S1.3b's "change roles" dialog will therefore need <code>roles.manage</code> to list roles (to be planned in S1.3b).</td></tr>
+      <tr><td>Requirement 2: may a non-administrator edit or delete a role containing a permission they lack?</td><td><b>Refuse</b></td><td>A non-administrator may create, edit or delete only roles whose every permission, before and after the change, they hold (403). Administrators are unaffected.</td></tr>
+      <tr><td>F3 fixtures: all now, or only the administrator</td><td><b>All of F3 now</b></td><td>Per browser project: an enrolled administrator, two enrolled target staff (moderators), two riders.</td></tr>
+    </tbody>
+  </table>
+  <p>Defaults applied without a question (each within F1–F8): the slug is derived from the name at creation and never changes on rename; a display name already used by another role (any case) is refused with 409; a change that changes nothing writes no audit entry; <code>staffCount</code> was added to each role so the screen can explain why a role cannot be deleted before the person tries.</p>
+
+  <h2>API changes (additive except the read permission)</h2>
+  <table>
+    <thead><tr><th>Route</th><th>Access</th><th>Behaviour</th></tr></thead>
+    <tbody>
+      <tr><td><code>GET /admin/permissions</code> <span class="tag">new</span></td><td>roles.manage</td><td><code>{ data: [{ module, permissions[] }] }</code>: all 54 registry keys, each exactly once, in the 14 modules of SECURITY_ARCHITECTURE §3.3 (<code>moderation.evidence.view</code> under contributions, <code>system.cache.manage</code> under settings). Schema <code>PermissionCatalogue</code>.</td></tr>
+      <tr><td><code>GET /admin/roles</code> <span class="tag">changed</span></td><td><b>roles.manage</b> (was users.view)</td><td>Each role: id, slug, name, isSystem, permissions (typed enum; unknown stored keys ignored), <b>staffCount</b> (new). Sorted by name. Schemas <code>Role</code>, <code>RoleList</code>.</td></tr>
+      <tr><td><code>POST /admin/roles</code> <span class="tag">new</span></td><td>roles.manage + recent password</td><td><code>{ name (2–60), permissions[] }</code> → 201 <code>RoleOne</code>. Duplicates removed, keys sorted. 409 <code>conflict</code> with <code>fields.name</code> for a name or slug in use. 403 for a permission the actor lacks.</td></tr>
+      <tr><td><code>PATCH /admin/roles/:id</code> <span class="tag">new</span></td><td>roles.manage + recent password</td><td><code>{ name?, permissions? }</code> (at least one; 400 otherwise) → 200 <code>RoleOne</code>. 409 <code>role_built_in</code> for <code>admin</code>. Moderator can be edited (F1). 404 unknown id.</td></tr>
+      <tr><td><code>DELETE /admin/roles/:id</code> <span class="tag">new</span></td><td>roles.manage + recent password</td><td>409 <code>role_built_in</code> (admin, moderator); 409 <code>role_in_use</code> when staff hold it or an open (not accepted, not withdrawn, not expired) invitation offers it; 404 unknown id.</td></tr>
+    </tbody>
+  </table>
+  <p>Error codes are new values of the existing error format (API_DESIGN §3). OpenAPI regenerated; admin and frontend <code>schema.d.ts</code> regenerated from it (identical files).</p>
+
+  <h2>Security behaviour</h2>
+  <table>
+    <thead><tr><th>Owner requirement</th><th>How</th><th>Proved by</th></tr></thead>
+    <tbody>
+      <tr><td>1. Reads protected</td><td>Both reads declare <code>roles.manage</code> in the route registry (guard: 401 signed out, 401 <code>mfa_required</code>, 403 without it).</td><td>Backend "lists every registry key… to roles.manage holders only" (guest 401, moderator 403, holder 200); existing MFA-pending test covers <code>/admin/roles</code>; admin <code>RolesPage.test.tsx</code> (no request is made without the permission).</td></tr>
+      <tr><td>2. No privilege escalation</td><td><code>assertCanManageRole(actor, before ∪ after)</code> on create, edit, delete; <code>assertCanGrant</code> (unchanged) on assignment and invitation.</td><td>Backend "never lets a non-administrator build, change or delete a role around a permission they lack" (create, add, rename, remove, delete, own held role, moderator: all 403, no audit row, role unchanged) and "never grants through assignment what the assigner lacks". <b>Mutation check:</b> with the guard disabled, the escalation test failed; guard restored.</td></tr>
+      <tr><td>3. Next request</td><td>Unchanged design: the session middleware reads roles and permissions from the database on every request; role edits end no session.</td><td>Backend "applies a permission change at the holder's next request, without ending their session" (403 → 200 → 403 in the same session; session ids unchanged).</td></tr>
+      <tr><td>4. Audit entries</td><td><code>role.created</code> (slug, name, permissions), <code>role.updated</code> (slug, and only changed fields: name before/after; permissions before/after/added/removed), <code>role.deleted</code> (slug, name, permissions). Written in the change's transaction.</td><td>Backend create, update (exact data compared), rename, delete and no-op tests; refused attempts write nothing (count compared).</td></tr>
+      <tr><td>5. Recent password, one retry</td><td>All three writes declare <code>recentPassword</code>. Admin <code>useRecentPassword</code>: on 403 <code>password_confirmation_required</code>, the dialog confirms the password, then the action runs exactly once more; a second refusal or any error goes to the caller; cancel rejects without retrying.</td><td>Backend "needs a recent password for every change" (403 for POST/PATCH/DELETE, nothing changed, wrong password still 403, right password then 200, reads never ask). Admin <code>RecentPassword.test.tsx</code> (5 tests, including "retries at most once").</td></tr>
+      <tr><td>6. Admin immutable, built-ins undeletable</td><td>Checked after a row lock (<code>SELECT … FOR UPDATE</code>); admin has no <code>role_permissions</code> rows.</td><td>Backend "keeps admin fixed, built-in roles undeletable, and the active administrators unchanged" (3 edit attempts and 2 deletes: 409; admin row, permissions, audit and active-administrator count unchanged).</td></tr>
+      <tr><td>7. Assigned roles undeletable</td><td>Service check under the row lock (staff and open invitations); the database's <code>RESTRICT</code> foreign key on <code>staff_account_roles</code> backs it, and a racing violation answers 409. (<code>staff_invitation_roles</code> cascades in the database, so the service check is what protects open invitations.)</td><td>Backend "refuses to delete a role staff hold or an open invitation offers; deletes it once unused" (holder 409, invitation 409, expired invitation no longer blocks, then 200, rows gone, audit, then 404).</td></tr>
+      <tr><td>8. Architecture and design system</td><td>Routes through the registry; services in <code>accounts.service.ts</code>; pages thin with parts in <code>src/features/</code>; tokens only; Lucide icons; existing Dialog, Field, ErrorSummary, StatusPanel, Button.</td><td><code>npm run check</code> in all three repositories.</td></tr>
+    </tbody>
+  </table>
+  <p>Last-administrator protection: role changes cannot reach it (admin is fixed and undeletable), and the test above asserts the active-administrator count is unchanged; the existing concurrency and suspension tests still pass.</p>
+
+  <h2>Roles screen (admin app)</h2>
+  <ul>
+    <li><b>/roles</b> (navigation item "Roles", <code>roles.manage</code>): a ruled table (name and slug, built in or custom, permission count, holders, actions) that stacks on phones. In-row reasons instead of hidden actions: administrator "cannot be changed or deleted"; built-in "cannot be deleted"; held "cannot be deleted while N people hold it"; roles with permissions the person lacks "you cannot change or delete it". Disabled buttons are described by their reason.</li>
+    <li><b>Delete</b>: a dialog naming the role and the consequence; the safe action first and focused; filled danger only on the final confirmation; refusals shown inside the dialog.</li>
+    <li><b>/roles/new, /roles/:id</b>: name with hint and validation (error summary, field errors from the API), the fixed identifier, permissions grouped by module (<code>fieldset</code>/<code>legend</code>), "n of 54 selected"; permissions the person lacks are shown disabled with "you do not hold this permission". Notices instead of a form for the administrator role, a role beyond the person, or an unknown id.</li>
+    <li><b>Permission names (F2)</b>: module names and action words in <code>src/i18n/en.ts</code>, composed as "Users: suspend accounts" with the key in small text. The catalogue is checked at compile time against the generated key type, so a new key without a name fails the build. The permission-denied page now names the permission and its key.</li>
+    <li><b>States (DESIGN_SYSTEM §8)</b>: loading (skeleton after 200 ms), error with Try again and the request id, empty, permission denied, not found. Completed actions in an inline <code>role="status"</code> line (F7); the session is read again after every write.</li>
+    <li>Shared additions: <code>Button</code> variants <code>danger</code> and <code>dangerFilled</code> (DESIGN_SYSTEM §7); <code>Dialog</code> actions optional; <code>RequirePermission</code> renders nothing until the session is known (it used to render the page for a moment, which made a request the person could not make); Overview is the only navigation link matched exactly, so <code>/roles/new</code> highlights Roles.</li>
+    <li>Deviation to note: DESIGN_SYSTEM §7 puts table row actions "in a menu"; with two actions per row they are inline buttons (no menu component exists yet). Buttons stay 44 px (touch targets) rather than the 36 px compact size.</li>
+  </ul>
+
+  <h2>Active Files</h2>
+  <h3>Backend (Road-trip-web)</h3>
+  <ul>
+    <li>New: <code>src/modules/admin/roles.routes.ts</code>, <code>reports/sessions/2026-11-30-session-21-s1-3a-roles.html</code></li>
+    <li>Changed: <code>src/common/authz/permissions.ts</code>, <code>src/modules/admin/accounts.routes.ts</code> (role read moved out), <code>src/modules/admin/accounts.service.ts</code>, <code>src/routes.ts</code>, <code>scripts/e2e-staff-fixtures.ts</code>, <code>tests/auth-staff.test.ts</code>, <code>tests/auth-units.test.ts</code>, <code>openapi.json</code>, <code>docs/api/API_DESIGN.md</code>, <code>docs/security/SECURITY_ARCHITECTURE.md</code>, <code>docs/architecture/REQUIREMENTS_INVENTORY.md</code>, <code>handoff.md</code>, <code>CLAUDE.md</code> (stage line)</li>
+    <li>Not from this session: <code>scripts/dev-infra.sh</code>, <code>src/database/migrate.ts</code>, <code>reports/sessions/2026-11-29-session-20-s1-3-plan.html</code></li>
+  </ul>
+  <h3>Admin (Road-trip-admin)</h3>
+  <ul>
+    <li>New: <code>src/pages/roles/RolesPage.tsx</code>, <code>RoleEditorPage.tsx</code> and their tests; <code>src/features/roles/api.ts</code>, <code>RolesList.tsx</code>, <code>RoleEditor.tsx</code>; <code>src/features/auth/RecentPassword.tsx</code>, <code>ConfirmPasswordDialog.tsx</code>, <code>RecentPassword.test.tsx</code>; <code>e2e/roles.spec.ts</code></li>
+    <li>Changed: <code>src/app/routes.tsx</code>, <code>src/components/Button.tsx</code>, <code>src/components/Dialog.tsx</code>, <code>src/features/nav/items.ts</code>, <code>nav.tsx</code>, <code>nav.test.tsx</code> (expects the new permission text), <code>src/i18n/en.ts</code>, <code>src/lib/api/schema.d.ts</code> (generated), <code>e2e/fixtures.ts</code></li>
+  </ul>
+  <h3>Frontend (Road-trip-front)</h3>
+  <ul><li>Changed: <code>src/lib/api/schema.d.ts</code> (generated only).</li></ul>
+
+  <h2>Tests (actual results)</h2>
+  <table>
+    <thead><tr><th>Check</th><th>Result</th></tr></thead>
+    <tbody>
+      <tr><td>Backend <code>npm run check</code> (lint, types, format, 9 files / 163 tests including OpenAPI drift and the route matrix, build, production audit)</td><td class="ok">passed (152 before, 11 new); run again after every edit and after the Docker restart: passed</td></tr>
+      <tr><td>Backend after the last edits (database down): lint, typecheck, format, build, <code>npm run openapi</code> compared byte for byte, production audit</td><td class="ok">passed; no OpenAPI drift; 0 vulnerabilities</td></tr>
+      <tr><td>Fixture script (F3) against <code>myridenepal_e2e</code></td><td class="ok">ran: three sets written outside the repositories; file deleted after the failed browser run</td></tr>
+      <tr><td>Admin <code>npm run check</code> (lint, types, format, 17 files / 63 tests, build, audit)</td><td class="ok">passed; 0 vulnerabilities</td></tr>
+      <tr><td>Frontend <code>npm run check</code></td><td class="ok">passed (types regenerated only)</td></tr>
+      <tr><td>Generated types match the committed OpenAPI document</td><td class="ok">both regenerated from it; admin and frontend files identical</td></tr>
+      <tr><td><b>Admin browser tests</b>, all specs (16 per project × Chromium, Firefox, mobile = 48), in a Linux container against the real E2E API</td><td>Run 1: <span class="bad">42/48</span>: 6 failures, all in the new <code>roles.spec.ts</code> (test bugs: an ambiguous checkbox locator; the same administrator signed in twice in one TOTP step, refused as a replay). Fixed.<br>Run 2: <span class="warn">47/48</span>: mobile create still "Saving…" at the 5 s default (password check, retry, reads on a loaded machine); that one wait raised to 15 s. Mobile roles rerun: 3/3.<br>Run 3: <span class="warn">47/48</span>: Firefox sign-in hung 30 s with <code>/health/ready</code> also unanswered (API stall; 824 MB RAM free). Firefox roles rerun: <span class="ok">3/3</span>.<br><span class="ok">Every test passed in each project; all existing S1.2/S1.2b specs pass with the new fixtures.</span></td></tr>
+      <tr><td>Keyboard, axe (Chromium, mobile), 360 px for the Roles screens; focus on the password field; Esc and focus return in the delete dialog; one intercepted 403 then the real confirm and one real retry</td><td class="ok">passed (in <code>roles.spec.ts</code>)</td></tr>
+      <tr><td>Fixture safeguards</td><td class="ok">kept unchanged: E2E database only; file outside the repositories; 0600 checked by <code>global-setup.ts</code> inside the container; deleted by the teardown every run; the host copy deleted right after copying</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Failed Attempts</h2>
+  <ul>
+    <li>Admin browser tests on Windows: the fixtures file is written with mode 0600 but Windows reports 666, so <code>e2e/global-setup.ts</code> refuses it. The safeguard was kept unchanged.</li>
+    <li>First attempt at a Linux container: the container's clock lagged the Debian mirrors (apt refused), then Docker Desktop stopped ("paging file is too small"). After the restart, apt's date check was turned off inside the container only and the run worked.</li>
+    <li>A rerun was blocked by Vite's lock from the previous preview server: the container's PID 1 is <code>sleep</code>, which leaves exited processes as zombies, so the lock's PID still looked alive. The lock is now removed before each run.</li>
+    <li><code>npm run api:types</code> with <code>OPENAPI_SOURCE</code> fails on Windows (<code>cmd</code> does not expand <code>${…:-…}</code>); the same two commands were run directly. CI (Linux) is unaffected.</li>
+  </ul>
+
+  <h2>Known Issues</h2>
+  <ul>
+    <li>Admin browser tests cannot run directly on Windows (the 0600 check, kept). They run in the stopped container <code>mrn-admin-e2e</code> (image <code>node:24-bookworm</code>); procedure in <code>handoff.md</code>. If you prefer another way (CI only, or a platform-aware check), that is your decision.</li>
+    <li>This machine is short of memory: Docker crashed once and the API stalled once during a browser run. More RAM or a larger paging file would make local runs reliable.</li>
+    <li>Moderators can no longer read <code>GET /admin/roles</code> (owner decision); S1.3b's staff role dialog must account for it.</li>
+    <li>Carried over: one API instance until R1; WebKit not run locally; axe skipped in Firefox; NVDA and VoiceOver untested; dev database not migrated to 0006; admin commit 8a8c7f5 has a Claude co-author trailer; session 8 report missing.</li>
+  </ul>
+
+  <h2>Next Steps</h2>
+  <ol>
+    <li>Owner: review S1.3a.</li>
+    <li>Owner commits and pushes the three repositories (Claude does not); CI runs the browser tests on Linux.</li>
+    <li>S1.3b only after the owner's explicit approval.</li>
+  </ol>
+</main>
+</body>
+</html>

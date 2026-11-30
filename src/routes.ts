@@ -1,6 +1,7 @@
 import type { AppContext } from './context.js';
 import { ApiRegistry } from './http/api.js';
 import { registerAccountAdmin } from './modules/admin/accounts.routes.js';
+import { registerRoleAdmin } from './modules/admin/roles.routes.js';
 import { registerRiderAuth } from './modules/auth/rider.routes.js';
 import { registerStaffAuth } from './modules/auth/staff-auth.routes.js';
 import { registerHealth } from './modules/health/health.routes.js';
@@ -12,5 +13,6 @@ export function buildApi(ctx: AppContext): ApiRegistry {
   registerRiderAuth(api, ctx);
   registerStaffAuth(api, ctx);
   registerAccountAdmin(api, ctx);
+  registerRoleAdmin(api, ctx);
   return api;
 }

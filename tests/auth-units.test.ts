@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { moduleOf, PERMISSION_MODULES, PERMISSIONS } from '../src/common/authz/permissions.js';
+import { slugFor } from '../src/modules/admin/roles.routes.js';
 import {
   base32Decode,
   base32Encode,
@@ -182,5 +184,26 @@ describe('email texts (Q-17)', () => {
   it('falls back to English for a key the Nepali catalogue does not have yet', () => {
     expect(mailText('ne', 'passwordChanged')).toEqual(mailText('en', 'passwordChanged'));
     expect(mailText('en', 'verifyEmail', 'https://x/verify-email#token=t').text).toContain('#token=t');
+  });
+});
+
+describe('roles (S1.3a)', () => {
+  it('derives a valid, stable slug from a role name', () => {
+    expect(slugFor('Content team')).toBe('content_team');
+    expect(slugFor('  Content -- Team!! ')).toBe('content_team');
+    expect(slugFor('Café Moderators')).toBe('cafe_moderators');
+    expect(slugFor('2026 reviewers')).toBe('role_2026_reviewers');
+    expect(slugFor('A'.repeat(60))).toBe('a'.repeat(40));
+    expect(slugFor('a_ ' + 'b'.repeat(37) + ' c')).toMatch(/^[a-z][a-z0-9_]{1,39}$/);
+    // No Latin letters or digits: a random fallback, still valid.
+    const nepali = slugFor('प्रशासक');
+    expect(nepali).toMatch(/^role_[0-9a-f]{8}$/);
+    expect(slugFor('प्रशासक')).not.toBe(nepali);
+  });
+
+  it('puts every registry key in exactly one known module', () => {
+    for (const key of PERMISSIONS) expect(PERMISSION_MODULES).toContain(moduleOf(key));
+    for (const module of PERMISSION_MODULES)
+      expect(PERMISSIONS.filter((k) => moduleOf(k) === module).length).toBeGreaterThan(0);
   });
 });

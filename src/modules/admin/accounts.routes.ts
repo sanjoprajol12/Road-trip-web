@@ -3,12 +3,10 @@ import type { Request } from 'express';
 import { z } from 'zod';
 import { auditLogs } from '../../common/audit/audit.table.js';
 import type { Identity } from '../../common/authz/identity.js';
-import { PERMISSIONS } from '../../common/authz/permissions.js';
 import { AppError, NotFoundError } from '../../common/errors.js';
 import type { AppContext } from '../../context.js';
 import type { ApiRegistry } from '../../http/api.js';
 import {
-  rolePermissions,
   roles,
   staffAccountRoles,
   staffAccounts,
@@ -43,19 +41,6 @@ const staffRow = z.object({
   createdAt: z.date(),
 });
 const staffList = z.object({ data: z.array(staffRow) }).meta({ id: 'StaffList' });
-const roleList = z
-  .object({
-    data: z.array(
-      z.object({
-        id: z.uuid(),
-        slug: z.string(),
-        name: z.string(),
-        isSystem: z.boolean(),
-        permissions: z.array(z.string()),
-      }),
-    ),
-  })
-  .meta({ id: 'RoleList' });
 const riderRow = z.object({
   id: z.uuid(),
   displayName: z.string(),
@@ -387,30 +372,7 @@ export function registerAccountAdmin(api: ApiRegistry, ctx: AppContext) {
     },
   });
 
-  // ---- Roles (read-only in S1; creating and editing roles is the next S1 slice) ----
-
-  api.route({
-    method: 'get',
-    path: '/api/v1/admin/roles',
-    access: 'staff',
-    permission: 'users.view',
-    tag: 'Roles',
-    summary: 'Roles and their permissions (admin holds every permission)',
-    response: { description: 'Roles', schema: roleList },
-    handler: async () => {
-      const rs = await db.select().from(roles).orderBy(asc(roles.slug));
-      const ps = await db.select().from(rolePermissions);
-      return {
-        data: rs.map((r) => ({
-          ...r,
-          permissions:
-            r.slug === 'admin'
-              ? [...PERMISSIONS]
-              : ps.filter((p) => p.roleId === r.id).map((p) => p.permissionKey),
-        })),
-      };
-    },
-  });
+  // Roles and the permission catalogue: roles.routes.ts (S1.3a).
 
   // ---- Riders ----
 

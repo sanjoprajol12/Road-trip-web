@@ -41,6 +41,22 @@ export async function assertCanGrant(db: Db, actor: Staff, roleIds: string[]) {
 }
 
 /**
+ * Nobody builds, edits or deletes a role around a permission they do not hold (SECURITY_ARCHITECTURE §3.5;
+ * owner decision S1.3a, 2026-11-30). Pass every key the role holds before and after the change, so a
+ * non-administrator can neither add a permission they lack nor remove one from someone else's role.
+ */
+export function assertCanManageRole(actor: Staff, keys: Iterable<string>) {
+  if (actor.isAdmin) return;
+  for (const key of keys)
+    if (!actor.permissions.has(key as never))
+      throw new AppError(
+        403,
+        'forbidden',
+        'You can only create, change or delete roles made of permissions you hold.',
+      );
+}
+
+/**
  * Call inside the transaction, before changing an administrator's roles or status. Locks the admin role row
  * (one mutex for every admin-affecting change), then counts active administrators with a fresh snapshot, so
  * two concurrent changes cannot both remove "the other" last administrator (G16, P8).
