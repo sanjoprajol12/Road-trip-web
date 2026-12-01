@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Session 22: S1.3a-P10a Security Checks</title>
+<style>
+  :root { --page:#ffffff; --surface:#f5f6f7; --line:#e1e4e8; --ink:#16181b; --muted:#575c63; --success:#2f6b3d; --warning:#8a5a00; --danger:#b42318; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--page); color:var(--ink); font:16px/1.55 system-ui, sans-serif; }
+  main { max-width:56rem; margin:0 auto; padding:32px 16px 64px; }
+  h1 { font-size:2rem; line-height:1.15; margin:0 0 4px; }
+  h2 { font-size:1.25rem; margin:40px 0 12px; padding-top:16px; border-top:1px solid var(--line); }
+  .meta { color:var(--muted); margin:0 0 24px; }
+  table { width:100%; border-collapse:collapse; font-size:.9375rem; }
+  th, td { text-align:left; vertical-align:top; padding:8px 12px; border-bottom:1px solid var(--line); }
+  th { font-size:.75rem; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); background:var(--surface); }
+  code { font-size:.875em; overflow-wrap:anywhere; }
+  .ok { color:var(--success); font-weight:600; }
+  .warn { color:var(--warning); font-weight:600; }
+  .bad { color:var(--danger); font-weight:600; }
+  ul, ol { padding-left:20px; }
+  @media (max-width: 640px) { table, thead, tbody, tr, th, td { display:block; } thead { display:none; } td { border:0; padding:4px 12px; } tr { border-bottom:1px solid var(--line); padding:8px 0; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Session 22: S1.3a-P10a Security Checks</h1>
+  <p class="meta">My Ride Nepal (Node rebuild) · <time datetime="2026-11-30">30 November 2026</time> · part S1.3a-P10a (master plan §6.1 mandatory security checks) · status: READY FOR OWNER VERIFICATION · tests only · Git not inspected (owner's instruction)</p>
+
+  <h2>Goal</h2>
+  <p>Add the evidence that S1.3a's first tests did not cover, against the master plan's mandatory checks: 401 on every role route, no secrets in role audit entries, validation boundaries, effect across all of a holder's sessions, and behaviour under concurrent role changes. Tests only: a defect found is reported, not fixed, in this part.</p>
+
+  <h2>Authorisation</h2>
+  <p>Proposed as S1.3a-P10a; the owner answered "just go another steps" and asked for no Git activity. Taken as approval of this part only. S1.3a-P10 (final review) and S1.3b are not started.</p>
+
+  <h2>Changes</h2>
+  <ul>
+    <li>Modified: <code>backend/tests/auth-staff.test.ts</code> (a new <code>describe</code> block "roles: security verification (S1.3a-P10a)", 8 tests; <code>randomUUID</code> import already present).</li>
+    <li>Added: this report.</li>
+    <li>No application code, API, OpenAPI, database, dependency or configuration change. Admin and frontend untouched.</li>
+    <li><b>Not changed:</b> <code>backend/handoff.md</code>. It contains Git merge-conflict markers (three blocks, <code>HEAD</code> against <code>ca32f52</code>) from the owner's Git work; editing it could interfere with that. It is the only file in the three repositories with conflict markers (searched by content, not by Git).</li>
+  </ul>
+
+  <h2>Tests added and results</h2>
+  <table>
+    <thead><tr><th>Test</th><th>Plan check</th><th>Result</th></tr></thead>
+    <tbody>
+      <tr><td>401 to every role route without a session (GET both, POST, PATCH, DELETE); nothing changes</td><td>Authorisation on every route</td><td class="ok">passed</td></tr>
+      <tr><td>Role audit entries (created, updated, deleted) hold only <code>slug</code>, <code>name</code>, <code>permissions</code>; no password, CSRF token, session id or raw IP anywhere in the row; actor recorded</td><td>Audit without credentials</td><td class="ok">passed</td></tr>
+      <tr><td>Extra body fields (<code>isSystem</code>, <code>slug</code>, <code>id</code>) are ignored on create and edit: no built-in flag, no chosen slug</td><td>Escalation, validation</td><td class="ok">passed</td></tr>
+      <tr><td>Boundaries: 60-character name accepted; 61, spaces only, 1 character after trimming, a number, a string or numbers for permissions, 55 entries, wrong case, trailing space: all 400 <code>validation_failed</code>; all 54 keys accepted; names trimmed; malformed JSON is a 4xx</td><td>Validation and boundary cases</td><td class="ok">passed</td></tr>
+      <tr><td>A permission change reaches both of a holder's sessions at their next request, and neither session ends</td><td>Next request, same and other sessions</td><td class="ok">passed</td></tr>
+      <tr><td>Two concurrent edits of one role: both 200, applied in turn (the second's "before" is the first's "after"), final rows match the last audit entry</td><td>Concurrency, locking</td><td class="ok">passed</td></tr>
+      <tr><td>Two concurrent deletions: one 200, one 404, one audit entry</td><td>Concurrency</td><td class="ok">passed</td></tr>
+      <tr><td>Deletion racing assignment, 8 rounds: end state always consistent, and no 5xx</td><td>Concurrency, deletion of assigned roles</td><td class="bad">failed (defect D-1); now skipped with a comment</td></tr>
+      <tr><td>Backend <code>npm run check</code> (lint, types, format, tests, build, production audit)</td><td>Regression</td><td class="ok">passed: 9 files, 170 passed, 1 skipped (D-1); 0 vulnerabilities. The P10a block was run a second time: 7 passed.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Findings</h2>
+  <table>
+    <thead><tr><th>ID</th><th>Finding</th><th>Impact</th><th>Proposed</th></tr></thead>
+    <tbody>
+      <tr><td class="bad">D-1</td><td><code>PUT /admin/staff/:id/roles</code> checks the roles exist (<code>assertCanGrant</code>, outside the transaction) and then inserts inside it. A role deleted in between makes the insert fail on the foreign key and the API answers <b>500</b>. Reproduced by the race test. <code>POST /admin/staff/invitations</code> has the same pattern (found by reading the code; not reproduced).</td><td>Wrong status and a server-error log line for a rare race. The data stays consistent: in the failing round the role was deleted and nobody held it. Not a privilege or data-integrity problem.</td><td>A small fix part: lock the roles (<code>FOR SHARE</code>) and run the grant check inside the transaction, or map the foreign-key failure to 400 "Unknown role"; then un-skip the test.</td></tr>
+      <tr><td class="warn">D-2</td><td>Slugs keep 40 characters. Two different names sharing their first 40 characters clash, and the API says "A role with this name already exists", which is not true. (Found because the first version of the boundaries test clashed with the role from the previous run; the test now puts its unique part first.)</td><td>Misleading message for very long similar names only.</td><td>Owner decision: accept, or add a short suffix on a slug clash (that would change the F1 rule "409 on a clash").</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Failed attempts</h2>
+  <ul>
+    <li>First full run: the boundaries test failed with 409, a test bug (D-2 above). Fixed in the test; the full suite then passed.</li>
+    <li>The race test failed with 500 (D-1). Kept, skipped with the defect note, as the part forbids fixing it here.</li>
+  </ul>
+
+  <h2>Owner verification</h2>
+  <ol>
+    <li>In <code>backend/</code>, with Docker running: <code>npm test</code>. Expected: 170 passed, 1 skipped.</li>
+    <li>Read the "roles: security verification (S1.3a-P10a)" block at the end of <code>tests/auth-staff.test.ts</code>.</li>
+    <li>Optional, to see D-1: change <code>it.skip</code> to <code>it</code> on the last test and run <code>npx vitest run tests/auth-staff.test.ts -t "races assignment"</code>. Expected: "assignment answered 500" (a race: it may need more than one run).</li>
+    <li>Resolve the conflict in <code>handoff.md</code>; then the handoff can be updated with this part.</li>
+  </ol>
+
+  <h2>Decisions needed</h2>
+  <ul>
+    <li>D-1: approve a fix part (proposed S1.3a-P10b), or accept it for now.</li>
+    <li>D-2: accept, or ask for a change.</li>
+  </ul>
+
+  <h2>Next part</h2>
+  <p>Proposed: S1.3a-P10b (fix D-1, if approved), then S1.3a-P10 (final review and closure). Status: NOT STARTED, waiting for the owner.</p>
+</main>
+</body>
+</html>

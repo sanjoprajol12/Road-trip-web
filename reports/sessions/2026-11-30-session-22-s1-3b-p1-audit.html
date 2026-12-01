@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Session 22: S1.3b-P1 Audit Log</title>
+<style>
+  :root { --page:#ffffff; --surface:#f5f6f7; --line:#e1e4e8; --ink:#16181b; --muted:#575c63; --success:#2f6b3d; --warning:#8a5a00; --danger:#b42318; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--page); color:var(--ink); font:16px/1.55 system-ui, sans-serif; }
+  main { max-width:56rem; margin:0 auto; padding:32px 16px 64px; }
+  h1 { font-size:2rem; line-height:1.15; margin:0 0 4px; }
+  h2 { font-size:1.25rem; margin:40px 0 12px; padding-top:16px; border-top:1px solid var(--line); }
+  .meta { color:var(--muted); margin:0 0 24px; }
+  table { width:100%; border-collapse:collapse; font-size:.9375rem; }
+  th, td { text-align:left; vertical-align:top; padding:8px 12px; border-bottom:1px solid var(--line); }
+  th { font-size:.75rem; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); background:var(--surface); }
+  code { font-size:.875em; overflow-wrap:anywhere; }
+  .ok { color:var(--success); font-weight:600; }
+  .warn { color:var(--warning); font-weight:600; }
+  ul, ol { padding-left:20px; }
+  @media (max-width: 640px) { table, thead, tbody, tr, th, td { display:block; } thead { display:none; } td { border:0; padding:4px 12px; } tr { border-bottom:1px solid var(--line); padding:8px 0; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Session 22: S1.3b-P1 Audit Log</h1>
+  <p class="meta">My Ride Nepal (Node rebuild) · <time datetime="2026-11-30">30 November 2026</time> · part S1.3b-P1 · status: READY FOR OWNER VERIFICATION · admin app only · Git not inspected (owner's instruction)</p>
+
+  <h2>Approval and decisions</h2>
+  <ul>
+    <li>S1.3a closed by the owner ("ok its done").</li>
+    <li>S1.3b plan approved with the recommended options ("APPROVE PLAN with recommended options, then start P1"): (1) role choices in staff dialogs only for holders of <code>roles.manage</code>, no API change; (2) the audit actor shown by id, linking to that actor's entries; (3) navigation: Staff and Riders need <code>users.view</code>, Audit log <code>audit.view</code>.</li>
+    <li>Parts: P1 Audit log · P2 Riders list · P3 Rider actions · P4 Staff list · P5 Invite · P6 Staff status (F4) · P7 Change roles · P8 Other staff actions · P9 Full browser regression · P10 Final review.</li>
+  </ul>
+
+  <h2>Outcome</h2>
+  <ul>
+    <li><b>/audit</b> with a navigation item "Audit log" (<code>audit.view</code>; others see the permission page, and no request is made).</li>
+    <li>A ruled table that stacks on phones: time (Nepal time, UTC+5:45, in <code>&lt;time datetime&gt;</code>), action, subject (type and id), actor (Staff, Rider or System, and the id as a link "Show only entries by …"), details (each data field as a plain text line; never rendered as HTML).</li>
+    <li>Filters: action, subject type, subject id, actor id. They live in the URL (shareable, reloadable, back button); applying returns to page 1; a partial actor id is refused in the form with the error summary, without a request. "Clear filters" when filtered.</li>
+    <li>Pagination (new shared component, DESIGN_SYSTEM §7): previous and next, first, last, current and neighbouring pages, "21–40 of 134", page in the URL; the table stays visible while the next page loads.</li>
+    <li>States: loading (skeleton after 200 ms), error with Try again and the request id, empty log, nothing matching the filters (with Clear filters), a page past the end (with a link to page 1), permission denied.</li>
+    <li>No API, OpenAPI, database or backend change. Roles screen untouched.</li>
+  </ul>
+
+  <h2>Files</h2>
+  <ul>
+    <li>Added: <code>admin/src/features/audit/api.ts</code>, <code>admin/src/features/audit/AuditLog.tsx</code>, <code>admin/src/pages/audit/AuditPage.tsx</code>, <code>admin/src/pages/audit/AuditPage.test.tsx</code>, <code>admin/src/components/Pagination.tsx</code>, <code>admin/src/components/page-window.ts</code>, <code>admin/src/components/Pagination.test.tsx</code>, <code>admin/e2e/audit.spec.ts</code>, this report.</li>
+    <li>Modified: <code>admin/src/app/routes.tsx</code> (the <code>/audit</code> route), <code>admin/src/features/nav/items.ts</code> (the item), <code>admin/src/i18n/en.ts</code> (audit and pagination text).</li>
+  </ul>
+
+  <h2>Verification</h2>
+  <table>
+    <thead><tr><th>Check</th><th>Result</th></tr></thead>
+    <tbody>
+      <tr><td>Component tests: 12 for the page and helpers (Nepal time including a date change at midnight, details as text including markup, URL round trip, table and links, filters and page from the URL, pagination links keep the filters, applying filters, partial actor id refused, filtered-empty and Clear filters, empty log, past the end, error and retry, permission denied with no request, system entries); 3 for Pagination</td><td class="ok">15 passed</td></tr>
+      <tr><td>Admin <code>npm run check</code> (lint, types, format, 19 files / 78 tests, build, production audit)</td><td class="ok">passed; 0 vulnerabilities</td></tr>
+      <tr><td>Browser test <code>e2e/audit.spec.ts</code> (real API: a real audited change found by filters, actor link, URL reload, filtered-empty, keyboard Enter, axe, 360 px; and the permission page for a moderator)</td><td class="warn">written, not run locally (owner: no Docker; the E2E waits for CI). Included in CI without workflow changes: <code>npx playwright test</code> runs every spec in <code>e2e/</code>; <code>--list</code> shows both audit tests in all four CI projects (Chromium, Firefox, <b>WebKit</b>, mobile), 72 tests in all. CI result: <b>pending</b>, to be recorded here when available. It needs the S1.3a role API on the backend <code>develop</code> branch, which CI starts the API from.</td></tr>
+      <tr><td>Backend, frontend</td><td>not affected (no API change)</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Known issues</h2>
+  <ul>
+    <li>Browser test waits for CI (owner decision: no Docker); result pending.</li>
+    <li>Actor names are not shown (owner decision: ids for now).</li>
+    <li><code>backend/handoff.md</code> conflict markers: recorded separately as <code>reports/issues/ISSUE-001-handoff-merge-conflict.md</code>; the file is not edited without the owner's approval.</li>
+  </ul>
+
+  <h2>Owner verification</h2>
+  <ol>
+    <li>With the API and admin dev servers running, sign in as an administrator; open <b>Audit log</b>.</li>
+    <li>Times are Nepal time. Click an actor id: the list shows only that actor's entries and the URL has <code>?actorId=…</code>.</li>
+    <li>Type <code>role.created</code> in Action and press Enter: the URL updates; reload keeps the filter. Type an action that does not exist: "No entries match these filters" with Clear filters.</li>
+    <li>With more than 20 entries: the page links work and keep the filters.</li>
+    <li>As a staff member without <code>audit.view</code>: no Audit log link; <code>/audit</code> names the permission.</li>
+  </ol>
+
+  <h2>Next part</h2>
+  <p>S1.3b-P1 stays READY FOR OWNER VERIFICATION (owner, 2026-11-30: owner verification in progress; not owner verified yet). S1.3b-P2: Riders list. Status: NOT STARTED, waiting for the owner's verification of P1 and explicit approval of P2.</p>
+</main>
+</body>
+</html>

@@ -18,13 +18,20 @@ export function requirePermission(actor: Staff, permission: Parameters<Staff['pe
     throw new AppError(403, 'forbidden', 'You do not have permission to do this.');
 }
 
-/** Nobody grants a permission they lack; only administrators grant `admin` (P2). */
+/**
+ * Nobody grants a permission they lack; only administrators grant `admin` (P2).
+ * Call it inside the transaction that stores the grant (S1.3a-P10b, defect D-1): it takes a KEY SHARE lock on
+ * the roles, so a concurrent role deletion or edit (which lock the role FOR UPDATE) waits for this grant, or
+ * this grant waits and then sees the role gone (400) or its new permissions. Without it, a role deleted
+ * between the check and the insert made the insert fail on the foreign key (500).
+ */
 export async function assertCanGrant(db: Db, actor: Staff, roleIds: string[]) {
   if (!roleIds.length) return;
   const found = await db
     .select({ id: roles.id, slug: roles.slug })
     .from(roles)
-    .where(inArray(roles.id, roleIds));
+    .where(inArray(roles.id, roleIds))
+    .for('key share');
   if (found.length !== new Set(roleIds).size)
     throw new AppError(400, 'validation_failed', 'Some fields need attention.', {
       roleIds: ['Unknown role.'],

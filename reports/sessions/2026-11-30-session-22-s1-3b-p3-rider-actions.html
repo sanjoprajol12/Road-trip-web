@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Session 22: S1.3b-P3 Rider Actions</title>
+<style>
+  :root { --page:#ffffff; --surface:#f5f6f7; --line:#e1e4e8; --ink:#16181b; --muted:#575c63; --success:#2f6b3d; --warning:#8a5a00; --danger:#b42318; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--page); color:var(--ink); font:16px/1.55 system-ui, sans-serif; }
+  main { max-width:56rem; margin:0 auto; padding:32px 16px 64px; }
+  h1 { font-size:2rem; line-height:1.15; margin:0 0 4px; }
+  h2 { font-size:1.25rem; margin:40px 0 12px; padding-top:16px; border-top:1px solid var(--line); }
+  .meta { color:var(--muted); margin:0 0 24px; }
+  table { width:100%; border-collapse:collapse; font-size:.9375rem; }
+  th, td { text-align:left; vertical-align:top; padding:8px 12px; border-bottom:1px solid var(--line); }
+  th { font-size:.75rem; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); background:var(--surface); }
+  code { font-size:.875em; overflow-wrap:anywhere; }
+  .ok { color:var(--success); font-weight:600; }
+  .warn { color:var(--warning); font-weight:600; }
+  ul, ol { padding-left:20px; }
+  @media (max-width: 640px) { table, thead, tbody, tr, th, td { display:block; } thead { display:none; } td { border:0; padding:4px 12px; } tr { border-bottom:1px solid var(--line); padding:8px 0; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Session 22: S1.3b-P3 Rider Actions</h1>
+  <p class="meta">My Ride Nepal (Node rebuild) · <time datetime="2026-11-30">30 November 2026</time> · part S1.3b-P3 · status: READY FOR OWNER VERIFICATION · admin app only · approved by the owner ("APPROVE S1.3b-P3") · no Docker, no Git activity (owner's instructions)</p>
+
+  <h2>Outcome</h2>
+  <ul>
+    <li>An Actions column on <b>/riders</b>, present only for staff holding at least one of the three action permissions. Per row, only the actions the person holds and the status allows:
+      <ul>
+        <li><b>Suspend</b> (active riders, <code>users.suspend</code>): reason required.</li>
+        <li><b>Reinstate</b> (suspended riders, <code>users.activate</code>): reason required. The approved plan named a reason only for suspension; the existing API also requires one for reinstating (<code>POST /admin/riders/:id/reinstate</code>, 3–500 characters), so the screen asks for it. No API change.</li>
+        <li><b>Sign out everywhere</b> (active or suspended, <code>users.sessions.revoke</code>): no reason.</li>
+        <li>Deactivated riders: no actions, with "Deactivated accounts are not changed here." (rider deactivation is out of S1, D4).</li>
+      </ul>
+    </li>
+    <li>Each action is confirmed in a dialog that names the rider and states the consequence (suspension signs them out on every device; they can still sign in to read but not change anything). The safe button comes first and has focus; the final button is filled danger for suspend and sign-out.</li>
+    <li>Reason: a new shared <code>TextArea</code> (label, hint, error with icon, aria wiring); checked before any request (empty, or outside 3–500 characters after trimming), with focus moved to the field; a reason refused by the API is shown on the field. The trimmed reason is sent.</li>
+    <li>After a change: the list and the session are read again (the idle warning stays accurate), the dialog closes, and the status line announces the result (F7). If someone else changed the status meanwhile (409 <code>invalid_transition</code>) or the rider is gone (404), the dialog stays open with the reason and the list refreshes behind it.</li>
+    <li>Cancelling clears what was typed. No recent password is asked: these routes do not require one.</li>
+  </ul>
+
+  <h2>Files</h2>
+  <ul>
+    <li>Added: <code>admin/src/components/TextArea.tsx</code>, <code>admin/src/features/riders/RiderActions.tsx</code>, <code>admin/src/pages/riders/RiderActions.test.tsx</code>, this report.</li>
+    <li>Modified: <code>admin/src/features/riders/RidersList.tsx</code> (Actions column, dialog, status line), <code>admin/src/features/riders/api.ts</code> (action calls), <code>admin/src/i18n/en.ts</code> (action text; <code>invalid_transition</code> message), <code>admin/e2e/riders.spec.ts</code> (one new test).</li>
+    <li>No API, backend, database, Roles, Audit or frontend change.</li>
+  </ul>
+
+  <h2>Verification</h2>
+  <table>
+    <thead><tr><th>Check</th><th>Result</th></tr></thead>
+    <tbody>
+      <tr><td>Component tests (8): actions by permission and status; a moderator (users.suspend only) gets Suspend only; suspend with dialog text, focus, reason checks, trimmed body, CSRF token, list and session re-read, status line; reinstate with reason; sign-out without reason; 409 keeps the dialog with the reason and refreshes the list; API field error on the reason; cancel clears the reason. The P2 tests (staff with users.view only) also confirm no Actions column without an action permission.</td><td class="ok">8 passed (P2's 11 still pass)</td></tr>
+      <tr><td>Admin <code>npm run check</code> (lint, types, format, 21 files / 97 tests, build, production audit)</td><td class="ok">passed; 0 vulnerabilities</td></tr>
+      <tr><td>Browser test (new, in <code>e2e/riders.spec.ts</code>): suspend a fixture rider with a required reason (focus, axe), status and reason in the row; Esc closes the sign-out dialog and focus returns; sign out everywhere; reinstate with a reason; 360 px; then the real audit log for that rider shows <code>rider.reinstated</code>, <code>rider.sessions_revoked</code>, <code>rider.suspended</code> with the reasons</td><td class="warn">written; not run locally (no Docker; waits for CI). Listed in Chromium, Firefox, WebKit and mobile (84 tests in all). CI result: pending.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Known issues</h2>
+  <ul>
+    <li>Browser tests for P1–P3 wait for CI; results pending.</li>
+    <li>S1.3b-P1 and P2 remain READY FOR OWNER VERIFICATION (no confirmation recorded yet).</li>
+    <li>ISSUE-001 (<code>backend/handoff.md</code> conflict markers) open; file not edited.</li>
+  </ul>
+
+  <h2>Owner verification</h2>
+  <ol>
+    <li>As an administrator, open <b>Riders</b>. An active rider has Suspend and Sign out everywhere; a suspended one has Reinstate and Sign out everywhere; a deactivated one has none.</li>
+    <li>Suspend a rider: the dialog names them and the consequence; an empty reason is refused; with a reason, the row shows Suspended and the reason, and the status line confirms it.</li>
+    <li>Reinstate them with a reason: Active again. In <b>Audit log</b>, filter Subject id with the rider's id: the entries and reasons are there.</li>
+    <li>As a moderator: only Suspend appears.</li>
+  </ol>
+
+  <h2>Next part</h2>
+  <p>S1.3b-P4: Staff list (unpaginated, F8). Status: NOT STARTED, waiting for the owner.</p>
+</main>
+</body>
+</html>

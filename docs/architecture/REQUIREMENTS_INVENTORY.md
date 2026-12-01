@@ -1,6 +1,6 @@
 # Requirements Inventory
 
-Date: 2026-11-27 (session 1, discovery); Impl and Test columns updated as stages finish (last: S1.3a roles, 2026-11-30). A row is done only when both are filled and the test ran.
+Date: 2026-11-27 (session 1, discovery); Impl and Test columns updated as stages finish (last: S1.3b staff, riders and audit screens, 2026-12-01). A row is done only when both are filled and the test ran.
 
 ## Where these requirements come from
 
@@ -270,7 +270,7 @@ Backend: rider auth, staff auth, sessions, verification claims. Frontend: sign-u
 | G15 | Every protected endpoint authorizes on the server; a test fails if any route is unclassified | all | — | F | `src/http/api.ts` (route registry, classification at startup) | `tests/route-registry.test.ts` |
 | G16 | The last active administrator cannot lose the role or be deactivated (row lock) | ADM | P1 | S1 | `src/modules/admin/accounts.service.ts` `assertNotLastAdmin` (admin role row lock) | `tests/auth-staff.test.ts` "keeps the last active administrator, even under concurrent changes" |
 | G17 | Private trips and private events are restricted at the API | all | — | S9, S10 | — | — |
-| G18 | Account suspension with a reason; the rider's sessions end | ST | — | S1 | `src/modules/admin/accounts.routes.ts` riders suspend/reinstate (reason, sessions end) | `tests/auth-staff.test.ts` "suspends a rider" |
+| G18 | Account suspension with a reason; the rider's sessions end | ST | — | S1 | `src/modules/admin/accounts.routes.ts` riders suspend/reinstate (reason, sessions end); admin Riders screen actions (S1.3b-P3) | `tests/auth-staff.test.ts` "suspends a rider"; admin `RiderActions.test.tsx`; browser test `e2e/riders.spec.ts` (CI result pending) |
 | G19 | Account deletion and data export (rules: Q-04) | R | — | S13 | — | — |
 | G20 | Role changes need password re-confirmation | ADM | P1 | S1 | `recentPassword` on role, status, invitation and MFA-reset routes | `tests/auth-staff.test.ts` "invites with a recent password" |
 | — | Sign out of other sessions; list active sessions | R | — | S1 | — | — |
@@ -301,18 +301,18 @@ Confirmed by the owner on 2026-11-27: riders register publicly; staff have a sep
 | ID | Requirement and expected behaviour | Roles | Depends | Stage | Impl | Test |
 |---|---|---|---|---|---|---|
 | P1 | Permissions at module and action level (view, create, edit, delete, publish, approve, manage), from a code registry | ADM | — | S1 | code registry + `role_permissions`; modules (`PERMISSION_MODULES`); `GET /admin/permissions`; role editor in the staff portal (S1.3a) | `tests/auth-staff.test.ts` "roles and the permission catalogue"; `tests/auth-units.test.ts` "roles (S1.3a)"; admin `RoleEditorPage.test.tsx` |
-| P2 | Create roles and assign permissions; nobody can grant a permission they lack; built-in roles protected | ADM | P1 | S1 | `roles.routes.ts` (create, edit, delete), `assertCanGrant`, `assertCanManageRole`; admin Roles screen (S1.3a, 2026-11-30) | `tests/auth-staff.test.ts` "roles and the permission catalogue (P2, S1.3a)" (9 tests) and "never lets anyone grant what they do not hold"; admin `RolesPage.test.tsx`, `RoleEditorPage.test.tsx`, `RecentPassword.test.tsx`; browser test `e2e/roles.spec.ts` (Chromium, Firefox, mobile; run in session 21 in a Linux container) |
+| P2 | Create roles and assign permissions; nobody can grant a permission they lack; built-in roles protected | ADM | P1 | S1 | `roles.routes.ts` (create, edit, delete), `assertCanGrant`, `assertCanManageRole`; admin Roles screen (S1.3a, 2026-11-30) | `tests/auth-staff.test.ts` "roles and the permission catalogue (P2, S1.3a)" (9 tests), "roles: security verification (S1.3a-P10a)" (9 tests: 401 on every route, audit without secrets, boundaries, every session, concurrent edits, deletions, and deletion against assignment and invitation) and "never lets anyone grant what they do not hold"; admin `RolesPage.test.tsx`, `RoleEditorPage.test.tsx`, `RecentPassword.test.tsx`; browser test `e2e/roles.spec.ts` (Chromium, Firefox, mobile; run in session 21 in a Linux container) |
 | P3 | Several roles per staff member; rights add up | ADM | P1 | S1 | `staffPermissions` (union of all roles) | `tests/auth-staff.test.ts` (invited moderator + extra role) |
-| P4 | Staff invitations: hashed single-use token, 72 h, password confirmation to send | ADM | — | S1 | `src/modules/admin/accounts.routes.ts` invitations (hashed, 72 h, single use, recent password) | `tests/auth-staff.test.ts` invitations |
-| P5 | Activate, deactivate and suspend staff, never yourself | ADM | — | S1 | `src/modules/admin/accounts.routes.ts` staff status (never yourself) | `tests/auth-staff.test.ts` "never acts on your own account", staff suspension |
-| P6 | Admin-triggered password reset sends a link; the admin never sees or sets the password | ADM | — | S1 | `src/modules/admin/accounts.routes.ts` `/admin/staff/:id/password-reset` | `tests/auth-staff.test.ts` "lets an authorised colleague send a reset link" |
-| P7 | Admin revokes a person's sessions | ADM | — | S1 | `src/modules/admin/accounts.routes.ts` staff and rider `sessions/revoke` | `tests/auth-staff.test.ts` revoke tests |
-| P8 | Last-administrator protection (same as G16) | ADM | — | S1 | as G16 | `tests/auth-staff.test.ts` |
+| P4 | Staff invitations: hashed single-use token, 72 h, password confirmation to send | ADM | — | S1 | `src/modules/admin/accounts.routes.ts` invitations (hashed, 72 h, single use, recent password); admin Invite staff (S1.3b-P5) | `tests/auth-staff.test.ts` invitations; admin `InviteStaff.test.tsx`; browser test `e2e/staff.spec.ts` (CI result pending) |
+| P5 | Activate, deactivate and suspend staff, never yourself | ADM | — | S1 | `src/modules/admin/accounts.routes.ts` staff status (never yourself); admin Staff status actions (S1.3b-P6) | `tests/auth-staff.test.ts` "never acts on your own account", staff suspension; admin `StaffStatus.test.tsx`; browser test `e2e/staff.spec.ts` (CI result pending) |
+| P6 | Admin-triggered password reset sends a link; the admin never sees or sets the password | ADM | — | S1 | `src/modules/admin/accounts.routes.ts` `/admin/staff/:id/password-reset`; admin Staff action (S1.3b-P8) | `tests/auth-staff.test.ts` "lets an authorised colleague send a reset link"; admin `StaffMoreActions.test.tsx`; browser test `e2e/staff.spec.ts` (CI result pending) |
+| P7 | Admin revokes a person's sessions | ADM | — | S1 | `src/modules/admin/accounts.routes.ts` staff and rider `sessions/revoke`; admin Riders and Staff actions (S1.3b-P3, P8) | `tests/auth-staff.test.ts` revoke tests; admin `RiderActions.test.tsx`, `StaffMoreActions.test.tsx`; browser test `e2e/riders.spec.ts, e2e/staff.spec.ts` (CI result pending) |
+| P8 | Last-administrator protection (same as G16) | ADM | — | S1 | as G16; the refusal shown in the admin Staff status and roles dialogs (S1.3b-P6, P7; F4) | `tests/auth-staff.test.ts` (rule, concurrency); admin `StaffStatus.test.tsx`, `StaffRoles.test.tsx` (presentation); browser test `e2e/staff.spec.ts` (CI result pending), one intercepted 422 (F4) |
 | P9 | Audit log entries for every account, role and permission action | SYS | H7 | S1 | `audit()` in every account, role and session action (list: ACCOUNT_AND_SESSION_POLICY §8) | `tests/auth-rider.test.ts`; `tests/auth-staff.test.ts` |
 | P10 | Staff roles stay separate from rider verification; no verification ever grants a staff permission | — | — | S1 | — | — |
 | P11 | Enforced in backend middleware and service checks; tested at the API level | — | — | S1 | route guards + service checks | `tests/auth-staff.test.ts` |
 | P12 | Staff MFA: authenticator app with recovery codes (required: Q-27) | ST | Q-03 | S1 | `src/modules/auth/staff-auth.routes.ts` MFA setup/enable/verify, recovery codes; required (Q-27), built in S1; first enrolment only from a set-up link or invitation (`src/modules/auth/enrolment.ts`, migration 0006; S1.1, pushed by the owner in 212837b, 2026-11-29) | `tests/auth-units.test.ts` TOTP; `tests/auth-staff.test.ts` staff MFA, "staff MFA first enrolment (S1.1)" A1–A17 |
-| — | Audit log viewer with filters (`audit.view`) | ST | H7 | S1 | — | — |
+| — | Audit log viewer with filters (`audit.view`) | ST | H7 | S1 | `GET /admin/audit-logs` (`accounts.routes.ts`); admin Audit log screen: filters and page in the URL, Nepal time (S1.3b-P1) | `tests/auth-staff.test.ts` "audit log viewer"; admin `AuditPage.test.tsx`, `Pagination.test.tsx`; browser test `e2e/audit.spec.ts` (CI result pending) |
 
 ## 13. Site settings (N1)
 

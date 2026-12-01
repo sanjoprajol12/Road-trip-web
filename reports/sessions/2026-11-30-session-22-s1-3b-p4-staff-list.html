@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Session 22: S1.3b-P4 Staff List</title>
+<style>
+  :root { --page:#ffffff; --surface:#f5f6f7; --line:#e1e4e8; --ink:#16181b; --muted:#575c63; --success:#2f6b3d; --warning:#8a5a00; --danger:#b42318; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--page); color:var(--ink); font:16px/1.55 system-ui, sans-serif; }
+  main { max-width:56rem; margin:0 auto; padding:32px 16px 64px; }
+  h1 { font-size:2rem; line-height:1.15; margin:0 0 4px; }
+  h2 { font-size:1.25rem; margin:40px 0 12px; padding-top:16px; border-top:1px solid var(--line); }
+  .meta { color:var(--muted); margin:0 0 24px; }
+  table { width:100%; border-collapse:collapse; font-size:.9375rem; }
+  th, td { text-align:left; vertical-align:top; padding:8px 12px; border-bottom:1px solid var(--line); }
+  th { font-size:.75rem; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); background:var(--surface); }
+  code { font-size:.875em; overflow-wrap:anywhere; }
+  .ok { color:var(--success); font-weight:600; }
+  .warn { color:var(--warning); font-weight:600; }
+  ul, ol { padding-left:20px; }
+  @media (max-width: 640px) { table, thead, tbody, tr, th, td { display:block; } thead { display:none; } td { border:0; padding:4px 12px; } tr { border-bottom:1px solid var(--line); padding:8px 0; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Session 22: S1.3b-P4 Staff List</h1>
+  <p class="meta">My Ride Nepal (Node rebuild) · <time datetime="2026-11-30">30 November 2026</time> · part S1.3b-P4 · status: READY FOR OWNER VERIFICATION · admin app only · approved by the owner ("APPROVE S1.3b-P4") · no Docker, no Git activity (owner's instructions)</p>
+
+  <h2>Outcome</h2>
+  <ul>
+    <li><b>/staff</b> with a navigation item "Staff" (<code>users.view</code>, plan decision 3; others see the permission page and no request is made).</li>
+    <li>A ruled table that stacks on phones, sorted by name as the API returns it, <b>unpaginated</b> (F8): name (with a "You" tag on your own row), email, status tag, two-step verification ("Set up" or "Not set up", the latter highlighted), roles, joined date in Nepal time in <code>&lt;time&gt;</code>. A count line above the table.</li>
+    <li>Roles are shown by identifier (for example <code>moderator</code>), as the staff API returns them; their display names need <code>roles.manage</code> (owner decision 1). A note under the count says so.</li>
+    <li>States: loading, error with Try again and the request id, empty, permission denied. Names are rendered as text.</li>
+    <li>Read-only: invite (P5), status (P6), roles (P7) and the other staff actions (P8) are not in this part.</li>
+  </ul>
+
+  <h2>Files</h2>
+  <ul>
+    <li>Added: <code>admin/src/features/staff/api.ts</code>, <code>admin/src/features/staff/StaffTable.tsx</code>, <code>admin/src/pages/staff/StaffPage.tsx</code>, <code>admin/src/pages/staff/StaffPage.test.tsx</code>, <code>admin/e2e/staff.spec.ts</code>, this report.</li>
+    <li>Modified: <code>admin/src/app/routes.tsx</code>, <code>admin/src/features/nav/items.ts</code> (item, Lucide <code>Users</code>), <code>admin/src/i18n/en.ts</code> (staff text).</li>
+    <li>The joined date reuses <code>nepalDate</code> from the riders feature (no refactor of approved parts). No API, backend or database change.</li>
+  </ul>
+
+  <h2>Verification</h2>
+  <table>
+    <thead><tr><th>Check</th><th>Result</th></tr></thead>
+    <tbody>
+      <tr><td>Component tests (5): table contents including "You", roles, "Not set up", "No roles", suspended status, no buttons and no pagination; error and retry; empty; permission denied without a request; names as text</td><td class="ok">5 passed</td></tr>
+      <tr><td>Admin <code>npm run check</code> (lint, types, format, 22 files / 102 tests, build, production audit)</td><td class="ok">passed; 0 vulnerabilities</td></tr>
+      <tr><td>Browser tests (<code>e2e/staff.spec.ts</code>): the administrator's row shows "You", admin and "Set up"; a target shows moderator and Active; the never-enrolled fixture shows "Not set up"; no pagination; axe; 360 px. A staff member with no roles gets no Staff link, the permission page, no list request, and 403 from the API.</td><td class="warn">written; not run locally (no Docker; waits for CI). Listed in Chromium, Firefox, WebKit and mobile (92 tests in all). CI result: pending.</td></tr>
+    </tbody>
+  </table>
+  <p>Test data note: the second browser test removes every role from fixture <code>targets[1]</code> (through the real API) to get a staff member without <code>users.view</code>; that account stays without roles for the rest of the run. Later staff parts take this into account.</p>
+
+  <h2>Known issues</h2>
+  <ul>
+    <li>Browser tests for P1–P4 wait for CI; results pending.</li>
+    <li>P1–P3 remain READY FOR OWNER VERIFICATION (no confirmation recorded yet).</li>
+    <li>ISSUE-001 (<code>backend/handoff.md</code> conflict markers) open; file not edited.</li>
+  </ul>
+
+  <h2>Owner verification</h2>
+  <ol>
+    <li>As an administrator, open <b>Staff</b>: every staff account, your own row marked "You"; status, two-step verification, roles and joined date.</li>
+    <li>An account that has not set up two-step verification shows "Not set up".</li>
+    <li>As staff without <code>users.view</code>: no Staff link; <code>/staff</code> names the permission.</li>
+  </ol>
+
+  <h2>Next part</h2>
+  <p>S1.3b-P5: Invite staff (form with role choice; role choices only with <code>roles.manage</code>, decision 1). Status: NOT STARTED, waiting for the owner.</p>
+</main>
+</body>
+</html>

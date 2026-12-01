@@ -119,7 +119,7 @@ Built in S1 (backend, 2026-11-29): staff session, login, logout, forgot/reset, c
 | POST | `/admin/auth/invitations/accept` | invitation token |
 | POST, DELETE | `/admin/auth/rider-link` (**S3**, D5) | staff session (+ rider password) |
 | GET, POST | `/admin/staff`, `/admin/staff/invitations` | `users.view` / `users.invite` |
-| PATCH | `/admin/staff/:id/status`, PUT `/admin/staff/:id/roles` | `users.activate`, `users.roles.manage` (+ confirmation) |
+| PATCH | `/admin/staff/:id/status`, PUT `/admin/staff/:id/roles` | `users.activate`, `users.roles.manage` (+ confirmation). Granting a role (here and in invitations) is checked inside the storing transaction: a role deleted at the same moment answers 400 `validation_failed` (`roleIds`: "Unknown role.") and nothing is stored |
 | POST | `/admin/staff/:id/password-reset`, `/admin/staff/:id/sessions/revoke` | `users.password_reset`, `users.sessions.revoke` |
 | GET, POST, PATCH, DELETE | `/admin/roles`, `/admin/roles/:id` | `roles.manage` for reads and writes (owner, 2026-11-30); writes need a recent password (403 `password_confirmation_required`). Nobody builds, edits or deletes a role around a permission they lack (403); `admin` is never edited, built-in roles never deleted (409 `role_built_in`); a role staff hold or an open invitation offers is never deleted (409 `role_in_use`); a name in use answers 409 `conflict` with `fields.name`. The slug comes from the name at creation and never changes. Changes apply at each holder's next request; no session ends. Audited: `role.created`, `role.updated` (before/after), `role.deleted` |
 | GET | `/admin/permissions` | `roles.manage`: every registry key, grouped by the modules of SECURITY_ARCHITECTURE §3.3 |

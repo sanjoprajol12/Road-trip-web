@@ -132,7 +132,6 @@ export function registerAccountAdmin(api: ApiRegistry, ctx: AppContext) {
     response: { status: 201, description: 'Invitation sent', schema: done },
     handler: async ({ body, req }) => {
       const actor = actorOf(req);
-      await assertCanGrant(db, actor, body.roleIds);
       const [existing] = await db
         .select({ id: staffAccounts.id })
         .from(staffAccounts)
@@ -140,6 +139,8 @@ export function registerAccountAdmin(api: ApiRegistry, ctx: AppContext) {
       if (existing) throw new AppError(409, 'conflict', 'A staff account with this email already exists.');
       const token = randomToken();
       await db.transaction(async (tx) => {
+        // Inside the transaction: locks the offered roles until the invitation is stored (D-1).
+        await assertCanGrant(tx, actor, body.roleIds);
         // A new invitation replaces any open one for the same email.
         await tx
           .update(staffInvitations)
@@ -242,9 +243,10 @@ export function registerAccountAdmin(api: ApiRegistry, ctx: AppContext) {
       requirePermission(actor, 'users.manage_staff');
       await findStaff(params.id);
       const roleIds = [...new Set(body.roleIds)];
-      await assertCanGrant(db, actor, roleIds);
       const before = await roleSlugs(params.id);
       await db.transaction(async (tx) => {
+        // Inside the transaction: locks the granted roles until they are stored (D-1).
+        await assertCanGrant(tx, actor, roleIds);
         const [adminRole] = await tx.select().from(roles).where(eq(roles.slug, 'admin'));
         if (before.includes('admin') && !roleIds.includes(adminRole!.id)) {
           if (!actor.isAdmin)
