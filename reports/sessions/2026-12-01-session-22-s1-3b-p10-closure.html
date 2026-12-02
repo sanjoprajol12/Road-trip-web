@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Session 22: S1.3b Closure Review</title>
+<style>
+  :root { --page:#ffffff; --surface:#f5f6f7; --line:#e1e4e8; --ink:#16181b; --muted:#575c63; --success:#2f6b3d; --warning:#8a5a00; --danger:#b42318; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--page); color:var(--ink); font:16px/1.55 system-ui, sans-serif; }
+  main { max-width:56rem; margin:0 auto; padding:32px 16px 64px; }
+  h1 { font-size:2rem; line-height:1.15; margin:0 0 4px; }
+  h2 { font-size:1.25rem; margin:40px 0 12px; padding-top:16px; border-top:1px solid var(--line); }
+  .meta { color:var(--muted); margin:0 0 24px; }
+  table { width:100%; border-collapse:collapse; font-size:.9375rem; }
+  th, td { text-align:left; vertical-align:top; padding:8px 12px; border-bottom:1px solid var(--line); }
+  th { font-size:.75rem; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); background:var(--surface); }
+  code { font-size:.875em; overflow-wrap:anywhere; }
+  pre { background:var(--surface); border:1px solid var(--line); padding:12px; overflow-x:auto; font-size:.8125rem; white-space:pre-wrap; }
+  .ok { color:var(--success); font-weight:600; }
+  .warn { color:var(--warning); font-weight:600; }
+  ul, ol { padding-left:20px; }
+  @media (max-width: 640px) { table, thead, tbody, tr, th, td { display:block; } thead { display:none; } td { border:0; padding:4px 12px; } tr { border-bottom:1px solid var(--line); padding:8px 0; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Session 22: S1.3b Closure Review</h1>
+  <p class="meta">My Ride Nepal (Node rebuild) · <time datetime="2026-12-01">1 December 2026</time> · part S1.3b-P10 (final review and closure) · status: READY FOR OWNER VERIFICATION · S1.3b can be CLOSED only by the owner · <span class="warn">browser suite CI result pending</span> · no Docker, no Git activity (owner's instructions)</p>
+
+  <h2>S1.3b parts</h2>
+  <table>
+    <thead><tr><th>Part</th><th>Outcome</th><th>State</th></tr></thead>
+    <tbody>
+      <tr><td>P1</td><td>Audit log screen (filters and page in the URL, Nepal time); shared Pagination</td><td rowspan="9">READY FOR OWNER VERIFICATION (no owner confirmation recorded for any part; the owner approved each next part)</td></tr>
+      <tr><td>P2</td><td>Riders list (status filter, pagination, emails only with users.emails.view)</td></tr>
+      <tr><td>P3</td><td>Rider actions: suspend and reinstate with reasons, sign out everywhere; shared TextArea</td></tr>
+      <tr><td>P4</td><td>Staff list (unpaginated, F8)</td></tr>
+      <tr><td>P5</td><td>Invite staff (role choices only with roles.manage, decision 1)</td></tr>
+      <tr><td>P6</td><td>Staff status: suspend, deactivate, reactivate; last-administrator refusal shown (F4)</td></tr>
+      <tr><td>P7</td><td>Change staff roles; defect D-3 (shared password-field id) found and fixed</td></tr>
+      <tr><td>P8</td><td>Other staff actions: sign out everywhere, reset link, two-step verification reset</td></tr>
+      <tr><td>P9</td><td>Browser regression review; findings R-1 (dialog focus) and R-2 (weak assertion) fixed</td></tr>
+      <tr><td>P10</td><td>This closure review</td><td>READY FOR OWNER VERIFICATION</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Review results</h2>
+  <table>
+    <thead><tr><th>Check</th><th>Result</th></tr></thead>
+    <tbody>
+      <tr><td>Approved scope (master plan §6.2 and the S1.3b plan decisions 1–3): Staff, Riders, Audit log screens; recent-password dialog with one retry; permission-aware actions with the API deciding; every data state; inline feedback; session re-read after each change; fixtures under the E2E-only safeguards</td><td class="ok">delivered</td></tr>
+      <tr><td>Exclusions kept: no pending-invitation list or withdrawal (F5), no own-session list (F6), no toast framework (F7), no rider deactivation, rider detail page or admin-sent rider reset (D4)</td><td class="ok">confirmed</td></tr>
+      <tr><td>No API, OpenAPI, backend code, database or dependency change in S1.3b (admin app and documents only)</td><td class="ok">confirmed</td></tr>
+      <tr><td>Interface text in the catalogue (Q-17): every new admin component and page scanned for literal text in markup and labels</td><td class="ok">none hard-coded (one false hit: a TypeScript generic)</td></tr>
+      <tr><td>Secrets: the 12 secret values from the backend <code>.env*</code> files compared against 145 files (all admin sources and browser specs, all reports, all docs)</td><td class="ok">none found</td></tr>
+      <tr><td>Backend <code>npm run check</code></td><td class="ok">172 passed; 0 vulnerabilities. The first run failed 2 email-queue tests: Mailpit was not running (it is now a native program started by hand, not a service). After starting it (no Docker), one test timed out once on the first delivery; <code>tests/jobs.test.ts</code> then passed 3 runs of 3 on its own and the full check passed.</td></tr>
+      <tr><td>Admin <code>npm run check</code></td><td class="ok">26 files / 131 tests; build; 0 vulnerabilities</td></tr>
+      <tr><td>Frontend <code>npm run check</code></td><td class="ok">3 tests; build; 0 vulnerabilities</td></tr>
+      <tr><td>Generated API types in admin and frontend regenerated from <code>openapi.json</code> and compared byte for byte</td><td class="ok">both identical</td></tr>
+      <tr><td>Requirements inventory: G18, P4, P5, P6, P7, P8 and the audit-log-viewer row now name their admin screens and tests; browser tests marked "CI result pending"</td><td class="ok">updated</td></tr>
+      <tr><td>Browser suite (108 tests: Chromium, Firefox, WebKit, mobile)</td><td class="warn">written and reviewed; not run locally (no Docker); CI result pending</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Changes in this part</h2>
+  <ul>
+    <li><code>backend/docs/architecture/REQUIREMENTS_INVENTORY.md</code>: the rows above and its "last updated" note.</li>
+    <li><code>backend/reports/issues/ISSUE-001-handoff-merge-conflict.md</code>: what else is not in the handoff yet.</li>
+    <li>This report. No code changed in this part.</li>
+  </ul>
+
+  <h2>Known limitations at closure</h2>
+  <ul>
+    <li><b>Browser suite not yet run</b>: owner's CI run; result to be recorded. CI needs the S1.3a role API and the P10b fix on the backend <code>develop</code> branch.</li>
+    <li>Audit log actors shown by id (decision 2); staff roles shown by identifier (decision 1).</li>
+    <li>Table row actions are buttons, not a menu (DESIGN_SYSTEM §7 deviation); a staff row can show up to six buttons, which wrap.</li>
+    <li>The fixture administrator's ten recovery codes are all used by the specs; a CI retry of an administrator test cannot sign in again, and a new administrator spec needs a fixture change.</li>
+    <li>D-2 (from S1.3a): role names sharing their first 40 characters clash with a misleading message.</li>
+    <li>Carried over: one API instance until R1; WebKit not run locally; axe skipped in Firefox; NVDA and VoiceOver untested; React Router's development notice about <code>HydrateFallback</code>.</li>
+    <li>ISSUE-001: <code>backend/handoff.md</code> conflict markers, not edited. Suggested text after resolving:</li>
+  </ul>
+  <pre>- **Stages:** ... S1.3a closed by the owner (2026-11-30). **S1.3b (Staff, Riders, Audit log screens) is implemented and reviewed** (session 22: P1–P10), **waiting for the owner's verification, the CI browser result and closure**. Admin app only; no API change.
+- **Open items:** browser suite CI result pending (108 tests); the fixture administrator's recovery codes are all used by the specs; D-2 accepted; admin browser tests need CI or the Linux container (owner: no Docker); start Mailpit by hand (native) before the backend tests.
+- **Next:** owner verifies S1.3b and records the CI result; then S1.4 discovery and planning (master plan §5), only with the owner's approval.
+
+## Session 22 (2026-11-30 to 12-01): S1.3a closure, S1.3b
+- S1.3a: P10a security tests (D-1, D-2), P10b grant race fix (D-1), P10 closure; closed by the owner.
+- S1.3b: P1 Audit log; P2 Riders list; P3 rider actions; P4 Staff list; P5 invite; P6 staff status (F4); P7 staff roles (D-3 fixed: per-instance password-field id); P8 other staff actions; P9 browser review (R-1 dialog focus, R-2 weak assertion fixed); P10 closure. Admin 131 tests; backend 172; frontend 3.
+- Reports: 2026-11-30-session-22-s1-3b-p1 … p9, 2026-12-01-session-22-s1-3b-p10-closure.html; ISSUE-001.</pre>
+
+  <h2>Owner verification</h2>
+  <ol>
+    <li>Run <code>npm run check</code> in the three repositories (start Mailpit first for the backend): expected 172, 131 and 3 tests.</li>
+    <li>Walk the three screens as an administrator and as a moderator, using the checks in the P1–P8 reports.</li>
+    <li>Run CI for the admin repository and share the browser result (or failing test names) to be recorded.</li>
+    <li>Resolve <code>handoff.md</code> (ISSUE-001), using the text above if useful.</li>
+  </ol>
+
+  <h2>Next</h2>
+  <p>If the owner closes S1.3b: <b>S1.4 discovery and planning</b> (master plan §5 and §11: public rider account screens, derived from the roadmap and inventory, presented for approval before any implementation). Status: NOT STARTED.</p>
+</main>
+</body>
+</html>

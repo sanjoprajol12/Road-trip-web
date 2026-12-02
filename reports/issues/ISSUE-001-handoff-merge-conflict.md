@@ -17,6 +17,7 @@ It is the only file in the three repositories with conflict markers (content sea
 ## Impact
 - `handoff.md` is the authoritative project state (CLAUDE.md). While it holds both versions, its Current State is ambiguous, and nothing from session 22 is recorded in it.
 - Not recorded there yet: S1.3a closed by the owner; S1.3a-P10a (security tests, defects D-1 and D-2), P10b (D-1 fixed), P10 (closure review); the S1.3b plan approval with decisions 1–3; S1.3b-P1 (Audit log) at READY FOR OWNER VERIFICATION with its browser test waiting for CI; the owner's "no Docker" and "no Git activity by Claude" instructions; the dev database at 7 of 7 migrations.
+- Also not recorded there (added 2026-12-01): the whole of S1.3b, parts P1–P10 (Audit log, Riders list and actions, Staff list, invite, status, roles and other actions, browser regression review, closure), defect D-3 (shared password-field id, fixed in P7), the review findings R-1 and R-2 (fixed in P9), and the browser suite's CI result (pending). Suggested handoff text: `reports/sessions/2026-12-01-session-22-s1-3b-p10-closure.html`.
 - Until then, these are recorded in the session 22 reports: `reports/sessions/2026-11-30-session-22-s1-3a-p10a.html`, `-p10b.html`, `-p10-closure.html`, `-s1-3b-p1-audit.html` (the closure report has suggested replacement text).
 - No effect on code, tests or builds (Markdown only; the backend check passes).
 
