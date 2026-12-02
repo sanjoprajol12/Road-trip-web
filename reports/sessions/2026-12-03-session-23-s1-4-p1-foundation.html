@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Session 23: S1.4-P1 Foundation</title>
+<style>
+  :root { --page:#ffffff; --surface:#f5f6f7; --line:#e1e4e8; --ink:#16181b; --muted:#575c63; --success:#2f6b3d; --warning:#8a5a00; --danger:#b42318; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--page); color:var(--ink); font:16px/1.55 system-ui, sans-serif; }
+  main { max-width:56rem; margin:0 auto; padding:32px 16px 64px; }
+  h1 { font-size:2rem; line-height:1.15; margin:0 0 4px; }
+  h2 { font-size:1.25rem; margin:40px 0 12px; padding-top:16px; border-top:1px solid var(--line); }
+  .meta { color:var(--muted); margin:0 0 24px; }
+  table { width:100%; border-collapse:collapse; font-size:.9375rem; }
+  th, td { text-align:left; vertical-align:top; padding:8px 12px; border-bottom:1px solid var(--line); }
+  th { font-size:.75rem; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); background:var(--surface); }
+  code { font-size:.875em; overflow-wrap:anywhere; }
+  .ok { color:var(--success); font-weight:600; }
+  .warn { color:var(--warning); font-weight:600; }
+  .bad { color:var(--danger); font-weight:600; }
+  ul, ol { padding-left:20px; }
+  @media (max-width: 640px) { table, thead, tbody, tr, th, td { display:block; } thead { display:none; } td { border:0; padding:4px 12px; } tr { border-bottom:1px solid var(--line); padding:8px 0; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Session 23: S1.4-P1 Foundation</h1>
+  <p class="meta">My Ride Nepal (Node rebuild) · <time datetime="2026-12-03">3 December 2026</time> · part S1.4-P1 · status: READY FOR OWNER VERIFICATION · frontend (and its CI file), backend documents · no Docker · Git not inspected (owner's instruction)</p>
+
+  <h2>Approval</h2>
+  <ul>
+    <li>The owner approved S1.4-P1 ("APPROVE S1.4-P1") without a separate plan approval. P1's specification includes decisions 1 and 2, so their recommended options were applied: <b>1</b> read emails from Mailpit (local native Mailpit; CI Mailpit service and worker); <b>2</b> install <code>lucide-react</code> 1.84.0 and <code>@axe-core/playwright</code> 4.14.1. If the owner prefers otherwise, the CI change is in one file and easy to revert. Decisions 3–5 remain open (they affect later parts only).</li>
+  </ul>
+
+  <h2>Outcome</h2>
+  <ul>
+    <li><b>Header with the account state</b> on every page (new <code>SiteLayout</code>): the site name, then for a guest "Sign in" and "Create an account" (to <code>/sign-in</code> and <code>/sign-up</code>, built in P4 and P2; until then they show the not-found page), and for a signed-in rider "Signed in as …" and "Sign out", which ends the session on the server with the CSRF token and returns to the guest state (also when the server session had already ended). The account area stays empty until the session is known (no flash of the wrong state). The email is never shown in the header. A skip link comes first.</li>
+    <li><b>Text catalogue</b> <code>frontend/src/i18n/en.ts</code> (Q-17) with <code>errorText</code>; the existing home page, not-found page and service status moved onto it (their text was hard-coded; wording unchanged).</li>
+    <li><b>Components</b> copied from the admin and kept separate (TD-01): Button, Field, ErrorSummary, StatusPanel (its "Try again" now from the catalogue), Dialog; test helpers <code>renderAt</code>/<code>mockApi</code> and the browser-accurate dialog stand-in.</li>
+    <li><b>API client:</b> <code>apiSend</code> with the CSRF token; errors never echo the request.</li>
+    <li><b>Rider session:</b> <code>useRiderSession</code>, <code>refreshSession</code>, <code>setSession</code>, <code>accountApi.logout</code>.</li>
+    <li><b>Browser-test support:</b> <code>e2e/helpers.ts</code> (axe, 360 px check, a new rider per test, register and sign in through the API) and <code>e2e/mailpit.ts</code> (the newest email to an address, the one-time link in it; message text never printed).</li>
+  </ul>
+
+  <h2>CI changes (<code>frontend/.github/workflows/ci.yml</code>)</h2>
+  <ul>
+    <li>A Mailpit service (<code>axllent/mailpit:v1.34.0</code>, the local version; SMTP 1035, API 8035) and the backend email worker started next to the API; <code>MAILPIT_URL</code> for the tests (decision 1).</li>
+    <li class="warn"><b>Found and fixed:</b> the CI set <code>APP_URL=http://localhost:5273</code> (the dev port) while the tests serve the site at 4273. The API's origin check would refuse every state-changing request from the site, and emailed links would point to the wrong port; the existing smoke tests only read data, so it never showed. Now <code>APP_URL=http://localhost:4273</code>.</li>
+  </ul>
+
+  <h2>Files</h2>
+  <ul>
+    <li>Added (frontend): <code>src/i18n/en.ts</code>, <code>src/components/Button.tsx</code>, <code>Field.tsx</code>, <code>ErrorSummary.tsx</code>, <code>StatusPanel.tsx</code>, <code>Dialog.tsx</code>, <code>Dialog.test.tsx</code>, <code>src/features/account/session.ts</code>, <code>src/layouts/SiteLayout.tsx</code>, <code>SiteLayout.test.tsx</code>, <code>src/test/render.tsx</code>, <code>e2e/helpers.ts</code>, <code>e2e/mailpit.ts</code>, <code>e2e/header.spec.ts</code>.</li>
+    <li>Modified (frontend): <code>src/lib/api/client.ts</code> (<code>apiSend</code>), <code>src/app/routes.tsx</code> (layout), <code>src/pages/home/HomePage.tsx</code>, <code>src/pages/not-found/NotFoundPage.tsx</code>, <code>src/features/system/ApiStatus.tsx</code> (catalogue), <code>src/test/setup.ts</code> (dialog stand-in), <code>package.json</code> and <code>package-lock.json</code> (the two dependencies), <code>.github/workflows/ci.yml</code>.</li>
+    <li>Backend documents: <code>docs/architecture/TECHNICAL_DECISIONS.md</code> (Applied in S1.4-P1), <code>reports/issues/ISSUE-002-cross-spawn-advisory.md</code>, this report.</li>
+    <li>No API, backend code, database or admin change.</li>
+  </ul>
+
+  <h2>Verification</h2>
+  <table>
+    <thead><tr><th>Check</th><th>Result</th></tr></thead>
+    <tbody>
+      <tr><td>Component tests: header (guest links and skip link; rider by name, email not shown; sign-out with the CSRF token then the guest state; guest state when the server session had ended; nothing until the session is known; names as text), Dialog, service status</td><td class="ok">3 files, 11 passed</td></tr>
+      <tr><td>Frontend <code>npm run check</code> (lint, types, format, tests, build, production audit)</td><td class="ok">passed; 0 vulnerabilities</td></tr>
+      <tr><td><b>Browser tests, run locally</b> (native PostgreSQL and Mailpit, the E2E API with <code>APP_URL=http://localhost:4273</code>, the worker; no Docker) in Chromium, Firefox and mobile: header for a guest (axe, 360 px, skip link by keyboard); a rider registered and signed in through the API, the confirmation email read from Mailpit with a link to this origin, name in the header, email not shown, axe, sign-out ending the server session; plus the existing smoke tests</td><td class="ok">15 passed (5 tests × 3 projects)</td></tr>
+      <tr><td>WebKit</td><td class="warn">not installed locally; runs in CI</td></tr>
+      <tr><td>CI run</td><td class="warn">pending (owner)</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Findings</h2>
+  <ul>
+    <li><b>ISSUE-002</b> (recorded separately): a critical advisory in <code>cross-spawn</code> 7.0.6 under <code>eslint</code> (development only) in all three repositories, present before this part; the production audit is clean. Fixing it changes three lockfiles: owner decision.</li>
+    <li class="warn"><b>Decision needed before S1.4-P2 — rider registrations in browser tests.</b> Registration is limited to 5 per hour per IP (in memory, reset when the API restarts). P1 uses 3 per local run (4 in CI). The sign-up, confirmation, reset, profile, password, devices and activity tests together will need many more riders per run. Raising the limit for tests would weaken a security control (forbidden by the master plan §8 C). Recommended: an <b>E2E-only rider fixture script</b>, like the staff fixtures (refuses every database but <code>myridenepal_e2e</code>; riders inserted directly with a confirmed or unconfirmed email), so only the sign-up journey itself registers through the API.</li>
+    <li>Decisions 3–5 of the plan (language setting, idle warning, G1) still open.</li>
+  </ul>
+
+  <h2>Process note</h2>
+  <p class="bad">One command in this part began with <code>git mv</code> (renaming a file to its existing name). It was refused by the permission check, so nothing changed, but it went against the owner's instruction not to use Git and was not needed. Only file tools are used for file changes.</p>
+
+  <h2>Known issues</h2>
+  <ul>
+    <li>The header's "Sign in" and "Create an account" lead to the not-found page until P4 and P2.</li>
+    <li>S1.3b: READY FOR OWNER VERIFICATION, CI result pending. ISSUE-001 (<code>handoff.md</code> conflict markers) open. ISSUE-002 open.</li>
+  </ul>
+
+  <h2>Owner verification</h2>
+  <ol>
+    <li>With the API (port 4000) and the site (<code>npm run dev</code> in <code>frontend/</code>, port 5273) running: the header shows "Sign in" and "Create an account".</li>
+    <li>Sign in as a rider through the API (no sign-in page yet), or let the browser test do it; the header shows "Signed in as …"; "Sign out" returns to the guest links.</li>
+    <li>Optional: run the browser tests as in the report (Mailpit, the E2E API with <code>APP_URL=http://localhost:4273</code>, the worker, then <code>npx playwright test --project=chromium</code>).</li>
+  </ol>
+
+  <h2>Next part</h2>
+  <p>S1.4-P2: Sign up. Status: NOT STARTED, waiting for the owner's approval and the rider-fixture decision above.</p>
+</main>
+</body>
+</html>
