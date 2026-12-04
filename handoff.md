@@ -1,22 +1,46 @@
 # Development Handoff
 
+<<<<<<< HEAD
+Last updated: 2026-11-30, session 21 (**S1.3a implemented and tested, including the admin browser tests (run in a Linux container); uncommitted; waiting for the owner's review. S1.3b not started.**).
+=======
 Last updated: 2026-11-29, session 20 (**S1.3 plan presented, waiting for the owner's approval; no code changed**).
+>>>>>>> ca32f52f14fa37e4c98bc73e8376fecd972ba7a7
 
 ## Current State (authoritative; everything below it is dated history)
 - **Repositories** (three separate repositories, all on `develop`, 2026-11-29 after session 19):
   - backend Road-trip-web: **5800c5d** ("fixed database", 22:43): sessions 17–18 (S1.2b backend, docs, reports). Before it, **7f131cb** (21:55): session 16; **b5f88c4** (21:41): session 15; **212837b** (21:19): sessions 9–14.
   - frontend Road-trip-front: **6413a02** ("fix design", 22:43): regenerated API types for S1.2b. Before it, 8d0925d.
-  - admin Road-trip-admin: **56a94a8** ("fixed design", 22:43): S1.2b screens, tests, E2E (28 files). Before it, 8146a21.
+  - admin Road-trip-admin: **34343c7** ("fixed page", 2026-11-30 13:45, by the owner): the S1.3a admin work (20 files). Still uncommitted after it: `e2e/roles.spec.ts` (the 15 s wait after the password confirmation, made after that commit). Before it, **56a94a8** ("fixed design", 22:43): S1.2b screens, tests, E2E (28 files).
   - **S1.2b (sessions 17–18) was committed and pushed by the owner** in those three commits; none carries an attribution line. Every commit on `origin/develop` in the three repositories was made and pushed by the owner.
+<<<<<<< HEAD
+  - backend then **4e79b1a** (handoff correction; CI run 28 green) and **a82da09** ("remove auto commit": the CLAUDE.md commit rule), both pushed by the owner. Uncommitted now: S1.3a in all three repositories (session 21 report lists every file), this file, the session 20 and 21 reports, and the owner's own Windows-setup fixes (`scripts/dev-infra.sh`, `src/database/migrate.ts`, not part of S1.3a).
+  - **Rule (owner, 2026-11-29): Claude never commits or pushes, even if asked later** (CLAUDE.md, memory).
+- **Stages:** S1.1 (staff MFA first enrolment, backend) and S1.2 (admin enrolment, invitation, sign-in, sign-out, guards) are **implemented, hardened and pushed**; the one-time-link rate limit (30 per 10 minutes per IP) and encrypted email jobs (TD-28) are included. **S1.2b (forgot/reset, password change, time-limit warnings, permission navigation) is implemented, tested and pushed by the owner** (session 18, TD-29). **S1.3a (role API, permission catalogue, Roles screen) is implemented and tested, uncommitted, waiting for the owner's review** (session 21). **S1.3b (Staff, Riders, Audit log screens) has not started and must not start without approval.**
+=======
   - backend then **4e79b1a** (handoff correction; CI run 28 green) and **a82da09** ("remove auto commit": the CLAUDE.md commit rule), both pushed by the owner. Uncommitted now: this file and the session 20 report.
   - **Rule (owner, 2026-11-29): Claude never commits or pushes, even if asked later** (CLAUDE.md, memory).
 - **Stages:** S1.1 (staff MFA first enrolment, backend) and S1.2 (admin enrolment, invitation, sign-in, sign-out, guards) are **implemented, hardened and pushed**; the one-time-link rate limit (30 per 10 minutes per IP) and encrypted email jobs (TD-28) are included. **S1.2b (forgot/reset, password change, time-limit warnings, permission navigation) is implemented, tested and pushed by the owner** (session 18, TD-29). **S1.3 has not started.**
+>>>>>>> ca32f52f14fa37e4c98bc73e8376fecd972ba7a7
 - **Accepted technical debt:** L3 (the email key rotates only with `MFA_ENCRYPTION_KEY`), L4 (plain email jobs that are not valid messages are not sealed). Both in TD-28 and ACCOUNT_AND_SESSION_POLICY §4.
 - **Security gates:** the staff MFA first-enrolment fix is in `develop` (owner's review of the pushed code is the remaining formality before real staff accounts); **shared rate-limit storage (R1) is not built: one API instance only.** No real staff account exists.
 - **Deployment:** nothing deployed. When it happens: migrations → worker → API → stop old API processes → check query (ACCOUNT_AND_SESSION_POLICY §4). Never roll the API back below 212837b once real staff exist.
 - **CI (verified in session 19 from the public Actions pages; the API was rate-limited):** the S1.2b pushes all **completed successfully**: backend run 27 (5800c5d), frontend run 6 (6413a02, `check` + `e2e`), admin run 14 (56a94a8, `check` + `e2e`; its browser tests use the new reset fixture, so they ran against the new backend). Earlier: backend runs 24–26, frontend run 5, admin run 13, all successful. Older failed runs exist only on superseded commits (frontend runs 1–3; admin runs 4–11). Job-level pages render with JavaScript, so per-job results were inferred from the run result (`e2e` needs `check`; any failed or skipped-by-failure job fails the run).
+<<<<<<< HEAD
+- **Open items:** admin browser tests cannot run directly on Windows (the fixtures file cannot show mode 0600; `e2e/global-setup.ts` refuses it, safeguard kept): run them in the Linux container `mrn-admin-e2e` as in session 21; this Windows machine is short of memory (Docker Desktop crashed once; the API stalled once during a browser run); WebKit not run locally; axe skipped in Firefox (Playwright crash); NVDA and VoiceOver not tested; dev database not migrated to 0006 (`npm run db:migrate`); admin `develop` commit 8a8c7f5 still has a Claude co-author trailer (owner decision); session 8 report missing.
+- **Next:** the owner reviews S1.3a (`reports/sessions/2026-11-30-session-21-s1-3a-roles.html`) and commits; after the owner's explicit approval, S1.3b.
+
+## Session 21 (2026-11-30): S1.3a roles
+- **Goal:** the approved S1.3a (owner approval of the S1.3 split and F1–F8, with eight additional requirements). No S1.3b.
+- **Owner decisions this session:** role and permission reads need `roles.manage` (not `users.view`; moderators can no longer read roles); a non-administrator may only create, edit or delete roles whose every permission, before and after, they hold; F3 in full now (administrator, two target staff, two riders per browser project).
+- **Backend:** `src/modules/admin/roles.routes.ts` (`GET /admin/permissions`, `GET`/`POST /admin/roles`, `PATCH`/`DELETE /admin/roles/:id`; the read moved out of `accounts.routes.ts`); `PERMISSION_MODULES`/`moduleOf` in the registry; `assertCanManageRole`; fixture script extended. No migration. 163 tests pass (11 new); a deliberate break of `assertCanManageRole` made the escalation test fail (then restored).
+- **Admin:** `/roles`, `/roles/new`, `/roles/:id` (thin pages; parts in `src/features/roles/`); `useRecentPassword` + `ConfirmPasswordDialog` (one retry at most); permission names in the text catalogue (`permissionLabel`, compile-time complete); Roles navigation item; `danger`/`dangerFilled` Button variants; `RequirePermission` renders nothing until the session is known. 63 component tests pass.
+- **Browser tests (second half of the session, owner: "don't do anything on git, just work on the project"):** Docker restarted; backend `check` 163/163 again; admin E2E run in a throwaway `node:24-bookworm` container (Node 24.22.3, Playwright 1.65.1, Chromium and Firefox) against the host E2E API, fixtures copied in and set to 0600 there, deleted by the teardown, host copy deleted at once. Run 1: 42/48 (6 failures, all in the new spec: an ambiguous checkbox locator and a TOTP replay of the same administrator; both test fixes). Run 2: 47/48 (mobile create still "Saving…" at the 5 s default; timeout raised to 15 s for that one step, commented). Run 3: 47/48 (Firefox: the API stalled, even `/health/ready` unanswered, with 824 MB RAM free; rerun 3/3). Every one of the 48 tests passed in each project; all existing specs pass with the new fixtures.
+- **Container procedure:** `docker start mrn-admin-e2e`; copy the admin repo to `/work` (`npm ci`, `npx playwright install --with-deps chromium firefox`; apt needs `Acquire::Check-Valid-Until/Check-Date false` because of Docker VM clock skew); fixtures to `/tmp/f/staff.json`; `E2E_API_URL=http://host.docker.internal:4001`; remove `node_modules/.vite/lock` first (PID 1 is `sleep`, so an earlier preview server stays a zombie and its lock blocks the next). Frontend: regenerated types only; `check` green.
+- **Details:** session 21 report.
+=======
 - **Open items:** WebKit not run locally; axe skipped in Firefox (Playwright crash); NVDA and VoiceOver not tested; dev database not migrated to 0006 (`npm run db:migrate`); admin `develop` commit 8a8c7f5 still has a Claude co-author trailer (owner decision); session 8 report missing.
 - **Next:** the S1.3 plan (`reports/sessions/2026-11-29-session-20-s1-3-plan.html`) waits for approval and decisions F1–F8.
+>>>>>>> ca32f52f14fa37e4c98bc73e8376fecd972ba7a7
 
 ## Session 20 (2026-11-29): S1.3 plan
 - **Goal:** audit S1.3 (admin management screens and role editing) and present its plan. No code.

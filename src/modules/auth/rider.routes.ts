@@ -447,7 +447,9 @@ export function registerRiderAuth(api: ApiRegistry, ctx: AppContext) {
   api.route({
     method: 'patch',
     path: '/api/v1/me/profile',
-    access: 'rider',
+    // G2 (ISSUE-004, owner 2026-12-04): the profile becomes public (S1.5), so only a confirmed, active rider
+    // may change it. Reading it stays open to every signed-in rider.
+    access: 'rider-write',
     tag: 'Rider account',
     summary: 'Update the profile (J3). The email is never shown publicly',
     body: z

@@ -3,12 +3,10 @@ import type { Request } from 'express';
 import { z } from 'zod';
 import { auditLogs } from '../../common/audit/audit.table.js';
 import type { Identity } from '../../common/authz/identity.js';
-import { PERMISSIONS } from '../../common/authz/permissions.js';
 import { AppError, NotFoundError } from '../../common/errors.js';
 import type { AppContext } from '../../context.js';
 import type { ApiRegistry } from '../../http/api.js';
 import {
-  rolePermissions,
   roles,
   staffAccountRoles,
   staffAccounts,
@@ -43,19 +41,6 @@ const staffRow = z.object({
   createdAt: z.date(),
 });
 const staffList = z.object({ data: z.array(staffRow) }).meta({ id: 'StaffList' });
-const roleList = z
-  .object({
-    data: z.array(
-      z.object({
-        id: z.uuid(),
-        slug: z.string(),
-        name: z.string(),
-        isSystem: z.boolean(),
-        permissions: z.array(z.string()),
-      }),
-    ),
-  })
-  .meta({ id: 'RoleList' });
 const riderRow = z.object({
   id: z.uuid(),
   displayName: z.string(),
@@ -147,7 +132,6 @@ export function registerAccountAdmin(api: ApiRegistry, ctx: AppContext) {
     response: { status: 201, description: 'Invitation sent', schema: done },
     handler: async ({ body, req }) => {
       const actor = actorOf(req);
-      await assertCanGrant(db, actor, body.roleIds);
       const [existing] = await db
         .select({ id: staffAccounts.id })
         .from(staffAccounts)
@@ -155,6 +139,8 @@ export function registerAccountAdmin(api: ApiRegistry, ctx: AppContext) {
       if (existing) throw new AppError(409, 'conflict', 'A staff account with this email already exists.');
       const token = randomToken();
       await db.transaction(async (tx) => {
+        // Inside the transaction: locks the offered roles until the invitation is stored (D-1).
+        await assertCanGrant(tx, actor, body.roleIds);
         // A new invitation replaces any open one for the same email.
         await tx
           .update(staffInvitations)
@@ -257,9 +243,10 @@ export function registerAccountAdmin(api: ApiRegistry, ctx: AppContext) {
       requirePermission(actor, 'users.manage_staff');
       await findStaff(params.id);
       const roleIds = [...new Set(body.roleIds)];
-      await assertCanGrant(db, actor, roleIds);
       const before = await roleSlugs(params.id);
       await db.transaction(async (tx) => {
+        // Inside the transaction: locks the granted roles until they are stored (D-1).
+        await assertCanGrant(tx, actor, roleIds);
         const [adminRole] = await tx.select().from(roles).where(eq(roles.slug, 'admin'));
         if (before.includes('admin') && !roleIds.includes(adminRole!.id)) {
           if (!actor.isAdmin)
@@ -387,30 +374,7 @@ export function registerAccountAdmin(api: ApiRegistry, ctx: AppContext) {
     },
   });
 
-  // ---- Roles (read-only in S1; creating and editing roles is the next S1 slice) ----
-
-  api.route({
-    method: 'get',
-    path: '/api/v1/admin/roles',
-    access: 'staff',
-    permission: 'users.view',
-    tag: 'Roles',
-    summary: 'Roles and their permissions (admin holds every permission)',
-    response: { description: 'Roles', schema: roleList },
-    handler: async () => {
-      const rs = await db.select().from(roles).orderBy(asc(roles.slug));
-      const ps = await db.select().from(rolePermissions);
-      return {
-        data: rs.map((r) => ({
-          ...r,
-          permissions:
-            r.slug === 'admin'
-              ? [...PERMISSIONS]
-              : ps.filter((p) => p.roleId === r.id).map((p) => p.permissionKey),
-        })),
-      };
-    },
-  });
+  // Roles and the permission catalogue: roles.routes.ts (S1.3a).
 
   // ---- Riders ----
 

@@ -3,6 +3,8 @@
 # Plain `docker run` so it works without the Compose plugin. Ports differ from the old Laravel project.
 # Usage: scripts/dev-infra.sh up | down | status | reset   (reset deletes the local database volume)
 set -euo pipefail
+# Git Bash on Windows rewrites container paths (/docker-entrypoint-initdb.d) into Windows paths; no effect elsewhere.
+export MSYS_NO_PATHCONV=1
 cd "$(dirname "$0")/.."
 
 DB=mrn-node-db; MAIL=mrn-node-mail; VOL=mrn-node-db-data; NET=mrn-node

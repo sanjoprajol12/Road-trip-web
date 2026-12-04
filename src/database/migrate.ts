@@ -1,5 +1,6 @@
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
+import { pathToFileURL } from 'node:url';
 import pg from 'pg';
 
 // Applies database/migrations with the OWNER role. MIGRATION_DATABASE_URL exists only in the deploy step
@@ -14,7 +15,7 @@ export async function runMigrations(connectionString: string) {
   }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const url = process.env.MIGRATION_DATABASE_URL;
   if (!url) {
     console.error('MIGRATION_DATABASE_URL is not set (owner role connection).');

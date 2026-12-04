@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Session 22: S1.3b-P7 Staff Roles</title>
+<style>
+  :root { --page:#ffffff; --surface:#f5f6f7; --line:#e1e4e8; --ink:#16181b; --muted:#575c63; --success:#2f6b3d; --warning:#8a5a00; --danger:#b42318; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--page); color:var(--ink); font:16px/1.55 system-ui, sans-serif; }
+  main { max-width:56rem; margin:0 auto; padding:32px 16px 64px; }
+  h1 { font-size:2rem; line-height:1.15; margin:0 0 4px; }
+  h2 { font-size:1.25rem; margin:40px 0 12px; padding-top:16px; border-top:1px solid var(--line); }
+  .meta { color:var(--muted); margin:0 0 24px; }
+  table { width:100%; border-collapse:collapse; font-size:.9375rem; }
+  th, td { text-align:left; vertical-align:top; padding:8px 12px; border-bottom:1px solid var(--line); }
+  th { font-size:.75rem; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); background:var(--surface); }
+  code { font-size:.875em; overflow-wrap:anywhere; }
+  .ok { color:var(--success); font-weight:600; }
+  .warn { color:var(--warning); font-weight:600; }
+  .bad { color:var(--danger); font-weight:600; }
+  ul, ol { padding-left:20px; }
+  @media (max-width: 640px) { table, thead, tbody, tr, th, td { display:block; } thead { display:none; } td { border:0; padding:4px 12px; } tr { border-bottom:1px solid var(--line); padding:8px 0; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Session 22: S1.3b-P7 Staff Roles</h1>
+  <p class="meta">My Ride Nepal (Node rebuild) · <time datetime="2026-11-30">30 November 2026</time> · part S1.3b-P7 · status: READY FOR OWNER VERIFICATION · admin app only · approved by the owner ("APPROVE S1.3b-P7") · no Docker, no Git activity (owner's instructions)</p>
+
+  <h2>Outcome</h2>
+  <ul>
+    <li><b>Change roles</b> on each other staff member's row, for holders of <code>users.roles.manage</code> and <code>users.manage_staff</code> (the API's rule) and <code>roles.manage</code> (the role list; owner decision 1). Staff with the first two but not <code>roles.manage</code> see a line above the table explaining why there is no button.</li>
+    <li>The dialog says that saving signs the person out on every device so the new permissions apply at once (G20), and that only roles made of your own permissions can be given. It starts from their current roles (matched by identifier).</li>
+    <li>The API applies the grant rule to the whole new set, so the screen explains beforehand:
+      <ul>
+        <li>roles you cannot give and they do not hold: disabled, with the reason;</li>
+        <li>roles they hold that you cannot give: still ticked and removable, with a warning that a change keeping them is refused;</li>
+        <li>an administrator, opened by a non-administrator: "Only administrators can change an administrator's roles." and no form.</li>
+      </ul>
+    </li>
+    <li>Saving with no change sends nothing ("Nothing changed for …"). Otherwise the whole new set is sent; recent password asked once if needed; the last-administrator refusal (422) reads "This is the last active administrator: they must keep the administrator role. …"; other refusals use the catalogue text.</li>
+    <li>After saving: the staff list, the roles (holder counts) and the session are read again; the status line says they were signed out and sign in again to use the roles.</li>
+  </ul>
+
+  <h2>Defect found and fixed in this part (D-3)</h2>
+  <p class="bad">The recent-password dialog (built in S1.3a, used by P5, P6 and P7) gave its field the fixed id <code>confirm-password</code>.</p>
+  <ul>
+    <li>The Staff page can hold several of these dialogs (invite, status, roles), so every "Your password" label pointed at the <b>first</b> such field in the document, inside another, closed dialog: clicking the label focused the wrong field and screen readers announced the visible field without its label.</li>
+    <li>Found by the P7 component test for an administrator (status and roles dialogs both present): the typed password went into a hidden field and the confirmation was never sent.</li>
+    <li>Fixed in <code>admin/src/features/auth/ConfirmPasswordDialog.tsx</code>: one id per instance (<code>useId</code>). The P7 test now checks the open dialog's label points at a field whose id is unique in the document. Nothing else referred to the old id.</li>
+    <li>P5 and P6 were affected only when two dialogs were on the page at once (a person with both invite and status permissions); their own tests used one dialog, so they passed.</li>
+  </ul>
+
+  <h2>Files</h2>
+  <ul>
+    <li>Added: <code>admin/src/features/staff/StaffRoles.tsx</code>, <code>admin/src/pages/staff/StaffRoles.test.tsx</code>, this report.</li>
+    <li>Modified: <code>admin/src/features/staff/StaffTable.tsx</code> (button, note, dialog), <code>admin/src/features/staff/api.ts</code> (<code>setRoles</code>, <code>canChangeRoles</code>, <code>missingRoleList</code>), <code>admin/src/i18n/en.ts</code> (roles text), <code>admin/src/features/auth/ConfirmPasswordDialog.tsx</code> (D-3), <code>admin/e2e/staff.spec.ts</code> (one new test).</li>
+    <li>No API, backend, database or other screen change.</li>
+  </ul>
+
+  <h2>Verification</h2>
+  <table>
+    <thead><tr><th>Check</th><th>Result</th></tr></thead>
+    <tbody>
+      <tr><td>Component tests (8): permission helpers; button on others only; the roles.manage explanation; starting roles, disabled and removable roles with the warning, whole new set sent with CSRF, list, roles and session re-read; nothing changed sends nothing; administrator opened by a non-administrator; last-administrator refusal after one password confirmation (two requests) with the unique field id; grant-rule refusal</td><td class="ok">8 passed</td></tr>
+      <tr><td>First runs: the last-administrator test failed twice: (1) the password typed into another dialog's field (D-3); (2) after the fix, the test's page-wide label lookup found both dialogs' fields, so it now uses the open dialog. Moving the password dialog beside the roles dialog (as in P5 and P6) was also done, though it was not the cause.</td><td>fixed and recorded</td></tr>
+      <tr><td>Admin <code>npm run check</code> (lint, types, format, 25 files / 124 tests, build, production audit)</td><td class="ok">passed; 0 vulnerabilities</td></tr>
+      <tr><td>Browser test (new, in <code>e2e/staff.spec.ts</code>): on fixture <code>targets[1]</code> (no roles): saving unchanged sends no request; give Moderator, row shows it; remove it, "No roles"; axe; 360 px; the real audit log shows both <code>staff.roles_changed</code> entries with before and after</td><td class="warn">written; not run locally (no Docker; waits for CI). Listed in Chromium, Firefox, WebKit and mobile (104 tests in all). CI result: pending.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Known issues</h2>
+  <ul>
+    <li>Browser tests for P1–P7 wait for CI; results pending.</li>
+    <li>P1–P6 remain READY FOR OWNER VERIFICATION (no confirmation recorded yet).</li>
+    <li>ISSUE-001 (<code>backend/handoff.md</code> conflict markers) open; file not edited.</li>
+  </ul>
+
+  <h2>Owner verification</h2>
+  <ol>
+    <li>As an administrator, open <b>Staff</b>, press <b>Change roles</b> on another person: their roles are ticked. Save without changes: "Nothing changed".</li>
+    <li>Tick Moderator and save: the row shows it; if they were signed in, they are signed out. The Audit log shows <code>staff.roles_changed</code> with before and after.</li>
+    <li>As a non-administrator with the three permissions: an administrator's dialog explains that only administrators can change it; a role with permissions you lack is disabled.</li>
+    <li>D-3: on the Staff page, open a password confirmation and click the "Your password" label: focus goes to the visible field.</li>
+  </ol>
+
+  <h2>Next part</h2>
+  <p>S1.3b-P8: Other staff actions (sign out everywhere, send a password reset link, reset two-step verification). Status: NOT STARTED, waiting for the owner.</p>
+</main>
+</body>
+</html>

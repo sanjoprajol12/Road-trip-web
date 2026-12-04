@@ -26,6 +26,7 @@
     "openapi": "tsx src/openapi.ts && prettier --write openapi.json --log-level warn",
     "db:migrate:e2e": "tsx --env-file=.env.migrate.e2e src/database/migrate.ts",
     "e2e:staff-fixtures": "tsx --env-file=.env.e2e scripts/e2e-staff-fixtures.ts",
+    "e2e:rider-fixtures": "tsx --env-file=.env.e2e scripts/e2e-rider-fixtures.ts",
     "staff": "tsx --env-file=.env src/cli/staff.ts"
   },
   "dependencies": {

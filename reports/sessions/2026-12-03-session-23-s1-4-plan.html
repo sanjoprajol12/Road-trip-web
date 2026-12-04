@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Session 23: S1.4 Plan</title>
+<style>
+  :root { --page:#ffffff; --surface:#f5f6f7; --line:#e1e4e8; --ink:#16181b; --muted:#575c63; --success:#2f6b3d; --warning:#8a5a00; --danger:#b42318; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--page); color:var(--ink); font:16px/1.55 system-ui, sans-serif; }
+  main { max-width:56rem; margin:0 auto; padding:32px 16px 64px; }
+  h1 { font-size:2rem; line-height:1.15; margin:0 0 4px; }
+  h2 { font-size:1.25rem; margin:40px 0 12px; padding-top:16px; border-top:1px solid var(--line); }
+  h3 { font-size:1.0625rem; margin:24px 0 8px; }
+  .meta { color:var(--muted); margin:0 0 24px; }
+  table { width:100%; border-collapse:collapse; font-size:.9375rem; }
+  th, td { text-align:left; vertical-align:top; padding:8px 12px; border-bottom:1px solid var(--line); }
+  th { font-size:.75rem; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); background:var(--surface); }
+  code { font-size:.875em; overflow-wrap:anywhere; }
+  .ok { color:var(--success); font-weight:600; }
+  .warn { color:var(--warning); font-weight:600; }
+  ul, ol { padding-left:20px; }
+  @media (max-width: 640px) { table, thead, tbody, tr, th, td { display:block; } thead { display:none; } td { border:0; padding:4px 12px; } tr { border-bottom:1px solid var(--line); padding:8px 0; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Session 23: S1.4 Plan</h1>
+  <p class="meta">My Ride Nepal (Node rebuild) · <time datetime="2026-12-03">3 December 2026</time> · phase S1.4 (public website: rider accounts) · status: <b>AWAITING PLAN APPROVAL</b> · read-only discovery, no code or data changed · no Docker, no Git activity (owner's instructions)</p>
+
+  <h2>Phase state before this plan</h2>
+  <ul>
+    <li>S1.3a: closed by the owner. S1.3b: P1–P10 READY FOR OWNER VERIFICATION; browser suite CI result pending; not yet closed. The owner asked to start S1.4 discovery; this plan does not depend on S1.3b's code.</li>
+    <li>ISSUE-001 (<code>backend/handoff.md</code> conflict markers) still open.</li>
+  </ul>
+
+  <h2>A. Source basis</h2>
+  <ul>
+    <li>Roadmap: <code>docs/architecture/IMPLEMENTATION_ROADMAP.md</code> §Phase 5–7, S1 row and the S1 sequence ("S1.4 public rider account screens → S1.5 public rider profile").</li>
+    <li>Acceptance: <code>docs/architecture/acceptance/S1-identity-and-access.md</code> §S1.4, criteria <b>D1–D3</b>; common rules of the same file; B6–B9 (referenced by D3).</li>
+    <li>Inventory rows: J2 (sign-up and confirmation), J3 (profile; partial), J4 (forgot and reset), G2 (unconfirmed riders cannot write), "Sign out of other sessions; list active sessions", "Change password", "Login activity" (all S1).</li>
+    <li>Policy: <code>docs/security/ACCOUNT_AND_SESSION_POLICY.md</code> (rider sessions 30 min idle / 30 days; rotation; generic answers); Q-17 (languages), Q-22 (design), Q-27 (passwords); <code>docs/design/DESIGN_SYSTEM.md</code> §7, §8, §10, §11 (public site: Barlow Condensed display, Barlow, Source Serif 4; editorial).</li>
+    <li>Code evidence: <code>backend/src/modules/auth/rider.routes.ts</code> (17 routes) and <code>backend/tests/auth-rider.test.ts</code> (33 tests); <code>frontend/</code> (home, not-found, service status only); <code>frontend/.github/workflows/ci.yml</code>; <code>frontend/e2e/global-setup.ts</code>.</li>
+  </ul>
+
+  <h2>B. Current state</h2>
+  <table>
+    <thead><tr><th>Area</th><th>State</th></tr></thead>
+    <tbody>
+      <tr><td>Backend rider API</td><td class="ok">built and tested: session state, register (generic answer), sign-in (same answer for unknown email and wrong password), logout, email verify and resend, forgot and reset, confirm password, change password, sessions list, sign out one / others, login activity (last 20), profile read and update (username uniqueness 409 on the field)</td></tr>
+      <tr><td>Email links</td><td>to the public site: <code>/verify-email#token=…</code> and <code>/reset-password#token=…</code> (same fragment pattern as the admin, B9)</td></tr>
+      <tr><td>Frontend</td><td class="warn">skeleton only: home page, not-found, service status; no text catalogue, no form components, no icons, no account screens</td></tr>
+      <tr><td>Frontend tooling</td><td>Vitest, Testing Library, jsdom, Playwright; <b>missing</b>: <code>lucide-react</code> (Q-22 icons) and <code>@axe-core/playwright</code> (B6 axe checks), both already used, pinned, in the admin app</td></tr>
+      <tr><td>Frontend E2E</td><td class="ok">needs only the API (no staff-fixture file), so it <b>can run on this Windows machine</b> with the native PostgreSQL and Mailpit, without Docker</td></tr>
+      <tr><td>Frontend CI E2E</td><td class="warn">a PostgreSQL service only: <b>no Mailpit and no email worker</b>, so D1's "confirmation from Mailpit" cannot run in CI as it stands</td></tr>
+      <tr><td>Inventory, stale</td><td>"Sign out of other sessions", "Change password", "Login activity" show no implementation though the backend and its tests exist: they need their screens and Impl/Test filled</td></tr>
+      <tr><td>Rider session expiry</td><td>the rider session state has no expiry times (staff has); no idle warning is in D1–D3</td></tr>
+      <tr><td>Languages</td><td>the Nepali email catalogue is empty (<code>ne: {}</code>) by design until a translator supplies it; the profile has a <code>locale</code> field (en, ne)</td></tr>
+      <tr><td>G1 "Guests read published content"</td><td>an S1 row, but no published content exists until the content stages; not part of D1–D3</td></tr>
+    </tbody>
+  </table>
+
+  <h2>C. Phase goal</h2>
+  <ul>
+    <li><b>Problem:</b> riders cannot create or manage an account on the public website; the API is ready but has no screens.</li>
+    <li><b>Outcome:</b> a rider can sign up, confirm the email, sign in and out, recover a forgotten password, edit the profile, change the password, see and end sessions on other devices, and see recent sign-in activity, with every state of DESIGN_SYSTEM §8, keyboard and screen-reader support, and no horizontal scroll at 360 px.</li>
+    <li><b>Repositories:</b> <code>frontend/</code> (all screens); <code>backend/</code> documents only (inventory, acceptance, reports), plus the frontend CI file if decision 1 is approved. <code>admin/</code> untouched.</li>
+    <li><b>Excluded:</b> the public rider profile <code>/riders/:username</code> (S1.5); account deletion and data export (S13); rider MFA (offered later, Q-27); G1 (content stages); any backend API change unless a defect is found (then stop and report).</li>
+  </ul>
+
+  <h2>D. Dependencies and decisions</h2>
+  <ul>
+    <li><b>Previous phase:</b> none technical (S1.4 uses the S1 backend, done and pushed). S1.3b closure is the owner's separate step.</li>
+    <li><b>Database:</b> none. <b>External services:</b> none new (the breached-password check already exists, off in tests).</li>
+    <li><b>Risks:</b> one-time tokens in URLs (handled with the B9 pattern and leak checks); the generic sign-up and reset answers must not reveal accounts (tested); rate limits (5 sign-ins per minute) can hit E2E runs sharing an IP (each test uses its own rider).</li>
+  </ul>
+  <table>
+    <thead><tr><th>#</th><th>Decision needed</th><th>Recommendation</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td>How E2E gets the confirmation and reset emails (D1 says "from Mailpit")</td><td><b>Read them from Mailpit, as D1 says:</b> locally the native Mailpit and the E2E worker; in the frontend CI, add a Mailpit service container and start the backend worker next to the API. Alternative: an E2E-only rider fixture script issuing tokens (like the staff fixtures), which skips the real email path.</td></tr>
+      <tr><td>2</td><td>New frontend dependencies</td><td><b>Approve</b> <code>lucide-react</code> 1.84.0 and <code>@axe-core/playwright</code> 4.14.1, the exact versions the admin uses (licences ISC and MPL-2.0; already reviewed in TD-24); recorded in TECHNICAL_DECISIONS.</td></tr>
+      <tr><td>3</td><td>The profile's language setting (en, ne) while the Nepali catalogue is empty</td><td><b>Hide it</b> until a translator supplies Nepali text; keep <code>en</code>.</td></tr>
+      <tr><td>4</td><td>Rider idle warning (riders: 30 min idle, 30 days absolute; the API gives no expiry)</td><td><b>Out of S1.4</b> (not in D1–D3); a signed-out rider is sent to sign-in with an explanation.</td></tr>
+      <tr><td>5</td><td>G1 (guests read published content)</td><td><b>Move to the content stages</b> (S4 onwards) in the inventory; nothing to build in S1.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>E. Part breakdown</h2>
+  <p>Each part: one outcome; frontend only unless stated; component tests, browser tests run locally (native PostgreSQL and Mailpit, no Docker) in Chromium, Firefox and mobile, axe, keyboard, 360 px; <code>npm run check</code>; report; stop for the owner.</p>
+  <table>
+    <thead><tr><th>Part</th><th>Outcome</th><th>Depends</th><th>Acceptance evidence</th></tr></thead>
+    <tbody>
+      <tr><td>S1.4-P1</td><td><b>Foundation:</b> the English text catalogue (Q-17), form and state components for the public design (Button, Field, ErrorSummary, StatusPanel, Dialog; copied per app, TD-01), the API client's CSRF handling, the rider session hook, the header showing "Sign in" or the rider's name with "Sign out"; the two dependencies (decision 2); the E2E email helper and, if decision 1 is approved, the CI Mailpit service and worker</td><td>decisions 1, 2</td><td>component tests; header in the browser for a guest and a signed-in rider; axe; CI file reviewed</td></tr>
+      <tr><td>S1.4-P2</td><td><b>Sign up</b> (<code>/sign-up</code>): name, email, password with the policy shown; the same "check your email" answer for new and existing emails; password policy and breached-password errors on the field</td><td>P1</td><td>generic answer identical for both cases (D2); field errors; E2E</td></tr>
+      <tr><td>S1.4-P3</td><td><b>Email confirmation:</b> <code>/verify-email</code> takes the fragment token (removed before the router starts, used once, leaks nowhere, B9); expired or used link; resend; a banner for signed-in unconfirmed riders, whose write actions are refused with an explanation (G2)</td><td>P2, P4</td><td>E2E sign-up → Mailpit → confirm (D1); leak checks; banner</td></tr>
+      <tr><td>S1.4-P4</td><td><b>Sign in and sign out</b> (<code>/sign-in</code>): the same error for unknown email and wrong password; rate-limit message; return to the page asked for; account pages guarded (navigation only; the API decides)</td><td>P1</td><td>E2E; guard tests</td></tr>
+      <tr><td>S1.4-P5</td><td><b>Forgot and reset password</b> (<code>/forgot-password</code>, <code>/reset-password</code>): the same answer for every email; the reset link per B9; every session ends after a reset</td><td>P1</td><td>E2E with Mailpit (D1); leak checks</td></tr>
+      <tr><td>S1.4-P6</td><td><b>Profile</b> (<code>/account</code>): display name, username (taken → error on the field), home city, bio; email shown only to the rider</td><td>P4</td><td>D1 username error on the field; E2E</td></tr>
+      <tr><td>S1.4-P7</td><td><b>Change password</b>: current password required; other devices signed out; this one stays</td><td>P4</td><td>E2E; "Change password" row filled</td></tr>
+      <tr><td>S1.4-P8</td><td><b>Devices:</b> the session list (this device marked), sign out one device, sign out all others</td><td>P4</td><td>D1 sessions and "sign out other devices"; row filled</td></tr>
+      <tr><td>S1.4-P9</td><td><b>Login activity:</b> the last 20 sign-in attempts, Nepal time</td><td>P4</td><td>D1 login activity; row filled</td></tr>
+      <tr><td>S1.4-P10</td><td><b>Browser regression and closure:</b> the full public-site suite in all projects; D1–D3 evidence; inventory, acceptance, report</td><td>P1–P9</td><td>D1–D3 each with evidence</td></tr>
+    </tbody>
+  </table>
+
+  <h3>S1.4-P1 specification (the first part to approve)</h3>
+  <ol>
+    <li><b>Goal:</b> the shared base every account screen needs, and a visible signed-in state in the header.</li>
+    <li><b>Why first:</b> every later part uses the catalogue, components, CSRF handling and session hook; the E2E email path must exist before sign-up can be tested end to end.</li>
+    <li><b>Sources:</b> D3 (as B6–B8), Q-17, Q-22, DESIGN_SYSTEM §7 and §11, TD-01, TD-24.</li>
+    <li><b>In scope:</b> <code>src/i18n/en.ts</code> and <code>errorText</code>; Button, Field, ErrorSummary, StatusPanel, Dialog adapted to the public design tokens; <code>apiSend</code> with the rider CSRF token; <code>useRiderSession</code>; the site header with Sign in / name + Sign out (sign-out works); test helpers (<code>renderAt</code>, <code>mockApi</code>); E2E helpers (<code>axe</code>, <code>fits</code>, a Mailpit reader for the E2E database's emails); the two dependencies; and, with decision 1, the CI Mailpit service and worker step.</li>
+    <li><b>Out of scope:</b> any page beyond the header; any backend change.</li>
+    <li><b>Repositories:</b> frontend (and its CI file).</li>
+    <li><b>Expected files:</b> <code>frontend/src/i18n/en.ts</code>, <code>src/components/*.tsx</code>, <code>src/lib/api/client.ts</code>, <code>src/features/account/session.ts</code>, <code>src/layouts/SiteLayout.tsx</code>, <code>src/app/routes.tsx</code>, <code>src/test/*</code>, <code>e2e/helpers.ts</code>, <code>e2e/mailpit.ts</code>, <code>package.json</code>, <code>.github/workflows/ci.yml</code>; <code>backend/docs/architecture/TECHNICAL_DECISIONS.md</code> (dependency line).</li>
+    <li><b>API/database:</b> none.</li>
+    <li><b>Security:</b> CSRF token from <code>GET /auth/session</code> on every state change; no token or password in storage or logs; the API decides everything (SA-6).</li>
+    <li><b>Dependencies and decisions:</b> 1 and 2.</li>
+    <li><b>Acceptance:</b> a guest sees "Sign in" and "Create an account"; a signed-in rider sees their name and can sign out (server session ends); every string from the catalogue; axe clean; 360 px.</li>
+    <li><b>Tests:</b> component tests for each component and the header states; E2E header for a guest and a rider (signed in through the API), sign-out; the Mailpit reader proven by reading one real confirmation email.</li>
+    <li><b>Owner check:</b> run the site; the header changes after signing in; "Sign out" ends the session.</li>
+    <li><b>Rollback:</b> remove the new files and the two dependencies; nothing else depends on them yet.</li>
+    <li><b>Done:</b> checks green, browser tests run and recorded, docs and report updated, stopped.</li>
+  </ol>
+
+  <h2>F. Phase acceptance</h2>
+  <ul>
+    <li><b>Journeys:</b> sign-up → email from Mailpit → confirm → sign in; resend; forgot → reset; profile with the username error on the field; password change; sessions and sign out others; login activity (D1).</li>
+    <li><b>Contract:</b> no API change; frontend types still match <code>openapi.json</code>.</li>
+    <li><b>Security and privacy:</b> generic answers never reveal an email (D2); unconfirmed riders cannot write (G2); tokens per B9 with leak checks.</li>
+    <li><b>Accessibility and responsiveness:</b> axe (WCAG 2.2 AA tags) on every screen, keyboard journeys, 360 px (D3, B6); every string from the catalogue (B8).</li>
+    <li><b>Documentation:</b> inventory rows J2, J3 (rider side), J4, G2 and the three account rows filled; acceptance D1–D3 with evidence.</li>
+    <li><b>Builds:</b> <code>npm run check</code> green in frontend (and backend, unchanged); browser suite run locally; CI result recorded when the owner shares it.</li>
+  </ul>
+
+  <h2>G. Owner approval</h2>
+  <p>Nothing is implemented until the owner approves this plan (with decisions 1–5) and then <b>S1.4-P1</b> explicitly.</p>
+</main>
+</body>
+</html>

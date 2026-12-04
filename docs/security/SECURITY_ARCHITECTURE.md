@@ -115,7 +115,8 @@ TOTP (RFC 6238) with an AES-256-GCM encrypted secret, 10 single-use recovery cod
 
 | Rule | Enforced in |
 |---|---|
-| Nobody grants, or builds a role around, a permission they do not hold; only administrators grant `admin` | staff service |
+| Nobody grants, or builds, edits or deletes a role around, a permission they do not hold (owner, 2026-11-30: a non-administrator may only touch roles whose every permission, before and after, they hold); only administrators grant `admin` | staff service (`assertCanGrant`, `assertCanManageRole`). `assertCanGrant` runs inside the transaction that stores the grant, with a KEY SHARE lock on the roles, so a concurrent role edit or deletion cannot slip between the check and the insert (S1.3a-P10b) |
+| `admin` is never edited; built-in roles are never deleted; a role staff hold or an open invitation offers is never deleted | role routes (row lock; `staff_account_roles` restricts deletion in the database) |
 | The last **active** administrator keeps the role and cannot be deactivated (row lock) | staff service + concurrency test |
 | Account actions are never applied to yourself; actions on staff targets also need `users.manage_staff` | policies |
 | **No self-review:** a staff member never decides their own claim, contribution, place suggestion or guide review, nor acts on their own rider account (linked account, or the same email) | `isSamePerson()` used by every decision policy |

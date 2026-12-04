@@ -7,6 +7,10 @@
 // holds 15-minute set-up links, an invitation token, a TOTP secret and recovery codes for throwaway
 // accounts on the E2E database, and (S1.2b) a 30-minute password reset token; the browser-test teardown
 // deletes it. Never upload it or commit it.
+//
+// S1.3 (owner decision F3, 2026-11-30) adds per browser project: an enrolled administrator (the staff screens
+// need roles.manage and every other permission), two enrolled target staff members to act on, and two riders.
+// Riders are inserted directly (test data only): confirmed email, the run's throwaway password.
 import { existsSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -20,6 +24,7 @@ import {
   staffInvitationRoles,
   staffInvitations,
   staffRecoveryCodes,
+  users,
 } from '../src/modules/auth/auth.tables.js';
 import {
   encrypt,
@@ -29,6 +34,7 @@ import {
   randomToken,
   sha256,
 } from '../src/modules/auth/crypto.js';
+import { hashPassword } from '../src/modules/auth/password.js';
 import { issueToken } from '../src/modules/auth/support.js';
 
 const { values } = parseArgs({ options: { out: { type: 'string' }, sets: { type: 'string' } } });
@@ -54,12 +60,31 @@ try {
   const [moderator] = await db.select().from(roles).where(eq(roles.slug, 'moderator'));
   if (!moderator) throw new Error('the moderator role is missing: run the E2E migrations first');
   const email = (set: string, what: string) => `e2e-${run}-${set}-${what}@example.test`;
-  const create = (set: string, what: string) =>
+  const create = (set: string, what: string, roleSlugs = ['moderator']) =>
     createStaffAccount(
       db,
-      { email: email(set, what), name: `E2E ${what}`, password: PASSWORD, roleSlugs: ['moderator'] },
+      { email: email(set, what), name: `E2E ${what}`, password: PASSWORD, roleSlugs },
       env.IP_HMAC_SECRET,
     );
+  const riderHash = await hashPassword(PASSWORD);
+  /** A rider with a confirmed email (test data only). */
+  async function rider(set: string, what: string) {
+    const [u] = await db
+      .insert(users)
+      .values({
+        email: email(set, what),
+        passwordHash: riderHash,
+        displayName: `E2E ${what}`,
+        emailVerifiedAt: sql`now()`,
+      })
+      .returning();
+    return { id: u!.id, email: u!.email, displayName: u!.displayName };
+  }
+  /** A staff account enrolled directly, with what the browser tests need to sign in as it. */
+  async function enrolledStaff(set: string, what: string, roleSlugs?: string[]) {
+    const a = await create(set, what, roleSlugs);
+    return { id: a.id, email: a.email, name: a.name, ...(await enrolDirectly(a.id)) };
+  }
 
   /** Enrols a fixture account directly (test data only): a TOTP secret and 10 recovery codes. */
   async function enrolDirectly(staffId: string) {
@@ -109,6 +134,10 @@ try {
       })
       .returning();
     await db.insert(staffInvitationRoles).values({ invitationId: inv!.id, roleId: moderator.id });
+    // S1.3 (F3): an administrator, two target staff members and two riders.
+    const admin = await enrolledStaff(set, 'admin', ['admin']);
+    const targets = [await enrolledStaff(set, 'target-1'), await enrolledStaff(set, 'target-2')];
+    const riders = [await rider(set, 'rider-1'), await rider(set, 'rider-2')];
 
     fixtures[set] = {
       password: PASSWORD,
@@ -118,6 +147,9 @@ try {
       invitation: { email: inv!.email, token: invitationToken },
       reset: { email: resettable.email, name: resettable.name, token: resetToken, ...resettableMfa },
       changer: { email: changer.email, name: changer.name, ...changerMfa },
+      admin,
+      targets,
+      riders,
     };
   }
   writeFileSync(out, JSON.stringify({ createdAt: new Date().toISOString(), sets: fixtures }), {

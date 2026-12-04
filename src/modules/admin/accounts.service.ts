@@ -18,13 +18,20 @@ export function requirePermission(actor: Staff, permission: Parameters<Staff['pe
     throw new AppError(403, 'forbidden', 'You do not have permission to do this.');
 }
 
-/** Nobody grants a permission they lack; only administrators grant `admin` (P2). */
+/**
+ * Nobody grants a permission they lack; only administrators grant `admin` (P2).
+ * Call it inside the transaction that stores the grant (S1.3a-P10b, defect D-1): it takes a KEY SHARE lock on
+ * the roles, so a concurrent role deletion or edit (which lock the role FOR UPDATE) waits for this grant, or
+ * this grant waits and then sees the role gone (400) or its new permissions. Without it, a role deleted
+ * between the check and the insert made the insert fail on the foreign key (500).
+ */
 export async function assertCanGrant(db: Db, actor: Staff, roleIds: string[]) {
   if (!roleIds.length) return;
   const found = await db
     .select({ id: roles.id, slug: roles.slug })
     .from(roles)
-    .where(inArray(roles.id, roleIds));
+    .where(inArray(roles.id, roleIds))
+    .for('key share');
   if (found.length !== new Set(roleIds).size)
     throw new AppError(400, 'validation_failed', 'Some fields need attention.', {
       roleIds: ['Unknown role.'],
@@ -38,6 +45,22 @@ export async function assertCanGrant(db: Db, actor: Staff, roleIds: string[]) {
     .where(inArray(rolePermissions.roleId, roleIds));
   if (keys.some((k) => !actor.permissions.has(k.key as never)))
     throw new AppError(403, 'forbidden', 'You cannot grant a permission you do not hold.');
+}
+
+/**
+ * Nobody builds, edits or deletes a role around a permission they do not hold (SECURITY_ARCHITECTURE §3.5;
+ * owner decision S1.3a, 2026-11-30). Pass every key the role holds before and after the change, so a
+ * non-administrator can neither add a permission they lack nor remove one from someone else's role.
+ */
+export function assertCanManageRole(actor: Staff, keys: Iterable<string>) {
+  if (actor.isAdmin) return;
+  for (const key of keys)
+    if (!actor.permissions.has(key as never))
+      throw new AppError(
+        403,
+        'forbidden',
+        'You can only create, change or delete roles made of permissions you hold.',
+      );
 }
 
 /**

@@ -1,12 +1,15 @@
+import { randomUUID } from 'node:crypto';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { pino } from 'pino';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { auditLogs } from '../src/common/audit/audit.table.js';
+import { PERMISSION_MODULES, PERMISSIONS } from '../src/common/authz/permissions.js';
 import { createStaffAccount, issueStaffEnrolmentLink, resetStaffMfa } from '../src/modules/admin/console.js';
 import {
   loginEvents,
   roles,
+  staffAccountRoles,
   staffAccounts,
   staffInvitations,
   staffRecoveryCodes,
@@ -1522,6 +1525,576 @@ describe('staff password reset limit (S1.2b, E3)', () => {
     } finally {
       vi.useRealTimers();
       await limited.database.pool.end();
+    }
+  });
+});
+
+describe('roles and the permission catalogue (P2, S1.3a)', () => {
+  const roleName = () =>
+    `Role ${randomToken()
+      .slice(0, 8)
+      .replace(/[^A-Za-z0-9]/g, 'x')}`;
+  /** A custom role made directly in the database (test data), and a signed-in staff member holding it. */
+  async function holderOf(keys: string[]) {
+    const slug = `t_${randomToken()
+      .slice(0, 10)
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, 'x')}`;
+    const [r] = await db.insert(roles).values({ slug, name: roleName() }).returning();
+    for (const key of keys) await db.execute(sql`insert into role_permissions values (${r!.id}, ${key})`);
+    const a = await newStaff([r!.slug]);
+    return { role: r!, a, b: await staffSignIn(a) };
+  }
+  const auditFor = (subjectId: string) =>
+    db
+      .select()
+      .from(auditLogs)
+      .where(eq(auditLogs.subjectId, subjectId))
+      .orderBy(sql`id`);
+  const auditCount = async () => (await db.select({ n: sql<number>`count(*)::int` }).from(auditLogs))[0]!.n;
+  const activeAdmins = async () =>
+    (
+      await db.execute<{ n: number }>(sql`
+        select count(*)::int as n from staff_accounts sa join staff_account_roles sar on sar.staff_account_id = sa.id
+        join roles r on r.id = sar.role_id where r.slug = 'admin' and sa.status = 'active'`)
+    ).rows[0]!.n;
+  const unconfirm = (staffId: string) =>
+    db.update(staffSessions).set({ confirmedAt: null }).where(eq(staffSessions.staffAccountId, staffId));
+  const permissionRows = async (roleIdValue: string) =>
+    (await db.execute(sql`select 1 from role_permissions where role_id = ${roleIdValue}`)).rows.length;
+
+  it('lists every registry key exactly once, grouped by module, to roles.manage holders only', async () => {
+    await request(app).get('/api/v1/admin/permissions').expect(401);
+    await request(app).get('/api/v1/admin/roles').expect(401);
+    // Moderators hold users.view but not roles.manage (owner decision S1.3a: both reads need roles.manage).
+    const { b: mod } = await moderator();
+    for (const path of ['/api/v1/admin/permissions', '/api/v1/admin/roles']) {
+      const r = await mod.get(path).expect(403);
+      expect(r.body.error.code).toBe('forbidden');
+    }
+    const { b } = await holderOf(['roles.manage']);
+    const res = await b.get('/api/v1/admin/permissions').expect(200);
+    expect(res.body.data.map((g: { module: string }) => g.module)).toEqual([...PERMISSION_MODULES]);
+    const keys = res.body.data.flatMap((g: { permissions: string[] }) => g.permissions);
+    expect(keys).toHaveLength(PERMISSIONS.length);
+    expect(new Set(keys)).toEqual(new Set(PERMISSIONS));
+    const group = (m: string) =>
+      res.body.data.find((g: { module: string }) => g.module === m).permissions as string[];
+    expect(group('contributions')).toContain('moderation.evidence.view');
+    expect(group('settings')).toContain('system.cache.manage');
+    const list = await b.get('/api/v1/admin/roles').expect(200);
+    const adminRole = list.body.data.find((r: { slug: string }) => r.slug === 'admin');
+    expect(adminRole).toMatchObject({ isSystem: true, permissions: [...PERMISSIONS] });
+    expect(typeof adminRole.staffCount).toBe('number');
+  });
+
+  it('creates a role with a slug from its name, audits it, and refuses a name in use', async () => {
+    const { b } = await admin();
+    const name = `Content Team ${randomToken()
+      .slice(0, 6)
+      .replace(/[^A-Za-z0-9]/g, 'x')}`;
+    const res = await b
+      .post('/api/v1/admin/roles', { name, permissions: ['places.review', 'audit.view', 'audit.view'] })
+      .expect(201);
+    const created = res.body.data;
+    expect(created).toMatchObject({
+      name,
+      slug: name.toLowerCase().replace(/ /g, '_'),
+      isSystem: false,
+      permissions: ['audit.view', 'places.review'],
+      staffCount: 0,
+    });
+    const [entry] = await auditFor(created.id);
+    expect(entry).toMatchObject({
+      action: 'role.created',
+      actorType: 'staff',
+      subjectType: 'role',
+      data: { slug: created.slug, name, permissions: ['audit.view', 'places.review'] },
+    });
+    // The same name in another case, or a name leading to the same slug.
+    for (const clash of [name.toUpperCase(), name.replace(/ /g, '-')]) {
+      const r = await b.post('/api/v1/admin/roles', { name: clash, permissions: [] }).expect(409);
+      expect(r.body.error.fields.name).toEqual(['A role with this name already exists.']);
+    }
+    for (const bad of [
+      { name: 'x', permissions: [] },
+      { name: 'Valid name', permissions: ['not.a.permission'] },
+      { name: 'Valid name' },
+    ])
+      await b.post('/api/v1/admin/roles', bad).expect(400);
+    expect((await auditFor(created.id)).map((e) => e.action)).toEqual(['role.created']);
+  });
+
+  it('needs a recent password for every change; the action works once the password is confirmed', async () => {
+    const { a, b } = await admin();
+    const victim = (await b.post('/api/v1/admin/roles', { name: roleName(), permissions: [] }).expect(201))
+      .body.data;
+    await unconfirm(a.id);
+    const name = roleName();
+    const refused = [
+      await b.post('/api/v1/admin/roles', { name, permissions: [] }),
+      await b.patch(`/api/v1/admin/roles/${victim.id}`, { name: roleName() }),
+      await b.delete(`/api/v1/admin/roles/${victim.id}`),
+    ];
+    for (const r of refused) {
+      expect(r.status).toBe(403);
+      expect(r.body.error.code).toBe('password_confirmation_required');
+    }
+    expect(await db.select().from(roles).where(eq(roles.name, name))).toHaveLength(0);
+    expect((await auditFor(victim.id)).map((e) => e.action)).toEqual(['role.created']);
+    // A wrong password confirms nothing.
+    await b.post('/api/v1/admin/auth/confirm-password', { password: `${PASSWORD} wrong` }).expect(401);
+    await b.delete(`/api/v1/admin/roles/${victim.id}`).expect(403);
+    await b.post('/api/v1/admin/auth/confirm-password', { password: PASSWORD }).expect(200);
+    await b.delete(`/api/v1/admin/roles/${victim.id}`).expect(200);
+    // Reads never ask for the password.
+    await unconfirm(a.id);
+    await b.get('/api/v1/admin/roles').expect(200);
+    await b.get('/api/v1/admin/permissions').expect(200);
+  });
+
+  it('never lets a non-administrator build, change or delete a role around a permission they lack', async () => {
+    const boss = await admin();
+    const other = (
+      await boss.b
+        .post('/api/v1/admin/roles', { name: roleName(), permissions: ['users.view', 'audit.view'] })
+        .expect(201)
+    ).body.data;
+    const { a, b } = await holderOf(['roles.manage', 'users.view', 'users.suspend']);
+    const before = await auditCount();
+    // Create: only permissions they hold.
+    const add = await b
+      .post('/api/v1/admin/roles', { name: roleName(), permissions: ['users.view', 'audit.view'] })
+      .expect(403);
+    expect(add.body.error.code).toBe('forbidden');
+    await b
+      .post('/api/v1/admin/roles', { name: roleName(), permissions: ['settings.security.manage'] })
+      .expect(403);
+    const own = (
+      await b.post('/api/v1/admin/roles', { name: roleName(), permissions: ['users.suspend'] }).expect(201)
+    ).body.data;
+    // Edit: no adding what they lack, even to a role they created.
+    await b
+      .patch(`/api/v1/admin/roles/${own.id}`, { permissions: ['users.suspend', 'audit.view'] })
+      .expect(403);
+    // A role holding a permission they lack: no rename, no removal, no deletion.
+    await b.patch(`/api/v1/admin/roles/${other.id}`, { name: roleName() }).expect(403);
+    await b.patch(`/api/v1/admin/roles/${other.id}`, { permissions: ['users.view'] }).expect(403);
+    await b.delete(`/api/v1/admin/roles/${other.id}`).expect(403);
+    await b.patch(`/api/v1/admin/roles/${await roleId('moderator')}`, { permissions: [] }).expect(403);
+    // Nor can they give themselves more through the role they hold.
+    const [held] = await db
+      .select()
+      .from(staffAccountRoles)
+      .where(eq(staffAccountRoles.staffAccountId, a.id));
+    await b
+      .patch(`/api/v1/admin/roles/${held!.roleId}`, {
+        permissions: ['roles.manage', 'users.view', 'users.suspend', 'audit.view'],
+      })
+      .expect(403);
+    await b.get('/api/v1/admin/audit-logs').expect(403);
+    // Within what they hold, changes work.
+    await b
+      .patch(`/api/v1/admin/roles/${own.id}`, { permissions: ['users.suspend', 'users.view'] })
+      .expect(200);
+    await b.delete(`/api/v1/admin/roles/${own.id}`).expect(200);
+    // Only the three allowed changes (create, update, delete of their own role) were audited.
+    expect((await auditFor(own.id)).map((e) => e.action)).toEqual([
+      'role.created',
+      'role.updated',
+      'role.deleted',
+    ]);
+    expect(await auditCount()).toBe(before + 3);
+    expect((await auditFor(other.id)).map((e) => e.action)).toEqual(['role.created']);
+    expect(await permissionRows(other.id)).toBe(2);
+  });
+
+  it('never grants through assignment what the assigner lacks, even with a role an administrator built', async () => {
+    const boss = await admin();
+    const { b } = await holderOf(['roles.manage', 'users.view', 'users.roles.manage', 'users.manage_staff']);
+    const strong = (
+      await boss.b.post('/api/v1/admin/roles', { name: roleName(), permissions: ['audit.view'] }).expect(201)
+    ).body.data;
+    const target = await newStaff([]);
+    const r = await b.put(`/api/v1/admin/staff/${target.id}/roles`, { roleIds: [strong.id] }).expect(403);
+    expect(r.body.error.message).toBe('You cannot grant a permission you do not hold.');
+    expect(
+      await db.select().from(staffAccountRoles).where(eq(staffAccountRoles.staffAccountId, target.id)),
+    ).toHaveLength(0);
+  });
+
+  it('keeps admin fixed, built-in roles undeletable, and the active administrators unchanged', async () => {
+    const { b } = await admin();
+    const adminRole = await roleId('admin');
+    const moderatorRole = await roleId('moderator');
+    const admins = await activeAdmins();
+    for (const body of [{ name: 'Superuser' }, { permissions: [] }, { permissions: ['users.view'] }]) {
+      const r = await b.patch(`/api/v1/admin/roles/${adminRole}`, body).expect(409);
+      expect(r.body.error.code).toBe('role_built_in');
+    }
+    for (const id of [adminRole, moderatorRole]) {
+      const r = await b.delete(`/api/v1/admin/roles/${id}`).expect(409);
+      expect(r.body.error.code).toBe('role_built_in');
+    }
+    const [adminRow] = await db.select().from(roles).where(eq(roles.id, adminRole));
+    expect(adminRow).toMatchObject({ slug: 'admin', name: 'Administrator', isSystem: true });
+    expect(await permissionRows(adminRole)).toBe(0);
+    expect(await activeAdmins()).toBe(admins);
+    expect(await auditFor(adminRole)).toHaveLength(0);
+    await b.get('/api/v1/admin/staff').expect(200);
+    // Moderator is built in only against deletion (F1): it can be renamed, and renamed back.
+    await b.patch(`/api/v1/admin/roles/${moderatorRole}`, { name: 'Moderators' }).expect(200);
+    const back = await b.patch(`/api/v1/admin/roles/${moderatorRole}`, { name: 'Moderator' }).expect(200);
+    expect(back.body.data).toMatchObject({ slug: 'moderator', name: 'Moderator', isSystem: true });
+  });
+
+  it('refuses to delete a role staff hold or an open invitation offers; deletes it once unused', async () => {
+    const { b } = await admin();
+    const r = (
+      await b.post('/api/v1/admin/roles', { name: roleName(), permissions: ['events.view'] }).expect(201)
+    ).body.data;
+    const holder = await newStaff([r.slug]);
+    const held = await b.delete(`/api/v1/admin/roles/${r.id}`).expect(409);
+    expect(held.body.error.code).toBe('role_in_use');
+    const listed = (await b.get('/api/v1/admin/roles').expect(200)).body.data;
+    expect(listed.find((x: { id: string }) => x.id === r.id).staffCount).toBe(1);
+    await b.put(`/api/v1/admin/staff/${holder.id}/roles`, { roleIds: [] }).expect(200);
+
+    const email = uniqueEmail('invitee');
+    await b
+      .post('/api/v1/admin/staff/invitations', { email, name: 'Invited Person', roleIds: [r.id] })
+      .expect(201);
+    const offered = await b.delete(`/api/v1/admin/roles/${r.id}`).expect(409);
+    expect(offered.body.error.code).toBe('role_in_use');
+    // An expired invitation no longer blocks it.
+    await db
+      .update(staffInvitations)
+      .set({ expiresAt: new Date(Date.now() - 1000) })
+      .where(eq(staffInvitations.email, email));
+    await b.delete(`/api/v1/admin/roles/${r.id}`).expect(200);
+    expect(await db.select().from(roles).where(eq(roles.id, r.id))).toHaveLength(0);
+    expect(await permissionRows(r.id)).toBe(0);
+    const entries = await auditFor(r.id);
+    expect(entries.map((e) => e.action)).toEqual(['role.created', 'role.deleted']);
+    expect(entries[1]).toMatchObject({ data: { slug: r.slug, name: r.name, permissions: ['events.view'] } });
+    await b.delete(`/api/v1/admin/roles/${r.id}`).expect(404);
+  });
+
+  it('applies a permission change at the holder’s next request, without ending their session', async () => {
+    const boss = await admin();
+    const { role, a, b } = await holderOf(['users.view']);
+    await b.get('/api/v1/admin/audit-logs').expect(403);
+    const sessionIds = async () =>
+      (await db.select().from(staffSessions).where(eq(staffSessions.staffAccountId, a.id))).map((s) => s.id);
+    const before = await sessionIds();
+    await boss.b
+      .patch(`/api/v1/admin/roles/${role.id}`, { permissions: ['users.view', 'audit.view'] })
+      .expect(200);
+    await b.get('/api/v1/admin/audit-logs').expect(200);
+    const state = await b.get('/api/v1/admin/auth/session').expect(200);
+    expect(state.body.data.staff.permissions).toEqual(expect.arrayContaining(['audit.view', 'users.view']));
+    await boss.b.patch(`/api/v1/admin/roles/${role.id}`, { permissions: ['users.view'] }).expect(200);
+    await b.get('/api/v1/admin/audit-logs').expect(403);
+    expect(await sessionIds()).toEqual(before);
+    const updates = (await auditFor(role.id)).filter((e) => e.action === 'role.updated');
+    expect(updates.map((e) => e.data)).toEqual([
+      {
+        slug: role.slug,
+        permissions: {
+          before: ['users.view'],
+          after: ['audit.view', 'users.view'],
+          added: ['audit.view'],
+          removed: [],
+        },
+      },
+      {
+        slug: role.slug,
+        permissions: {
+          before: ['audit.view', 'users.view'],
+          after: ['users.view'],
+          added: [],
+          removed: ['audit.view'],
+        },
+      },
+    ]);
+    // A change that changes nothing records nothing.
+    await boss.b
+      .patch(`/api/v1/admin/roles/${role.id}`, { permissions: ['users.view'], name: role.name })
+      .expect(200);
+    expect((await auditFor(role.id)).filter((e) => e.action === 'role.updated')).toHaveLength(2);
+    // A rename is audited with before and after, and keeps the slug.
+    const renamed = roleName();
+    const res = await boss.b.patch(`/api/v1/admin/roles/${role.id}`, { name: renamed }).expect(200);
+    expect(res.body.data).toMatchObject({ slug: role.slug, name: renamed, staffCount: 1 });
+    expect((await auditFor(role.id)).at(-1)).toMatchObject({
+      action: 'role.updated',
+      data: { slug: role.slug, name: { before: role.name, after: renamed } },
+    });
+  });
+
+  it('answers 404 for an unknown role, 400 for a bad id or an empty change, 403 without roles.manage', async () => {
+    const { b } = await admin();
+    const missing = '0192f0c8-0000-7000-8000-000000000000';
+    await b.patch(`/api/v1/admin/roles/${missing}`, { name: roleName() }).expect(404);
+    await b.delete(`/api/v1/admin/roles/${missing}`).expect(404);
+    await b.patch('/api/v1/admin/roles/not-a-uuid', { name: roleName() }).expect(400);
+    await b.delete('/api/v1/admin/roles/not-a-uuid').expect(400);
+    const r = (await b.post('/api/v1/admin/roles', { name: roleName(), permissions: [] }).expect(201)).body
+      .data;
+    await b.patch(`/api/v1/admin/roles/${r.id}`, {}).expect(400);
+    const { b: mod } = await moderator();
+    await mod.patch(`/api/v1/admin/roles/${r.id}`, { name: roleName() }).expect(403);
+    await mod.delete(`/api/v1/admin/roles/${r.id}`).expect(403);
+    await mod.post('/api/v1/admin/roles', { name: roleName(), permissions: [] }).expect(403);
+    await request(app).delete(`/api/v1/admin/roles/${r.id}`).expect(401);
+  });
+});
+
+// S1.3a-P10a (master plan §6.1 mandatory security checks): evidence for what the first role tests did not
+// cover. Tests only; a failure here is a defect to report, not to fix within this part.
+describe('roles: security verification (S1.3a-P10a)', () => {
+  const roleName = () =>
+    `Role ${randomToken()
+      .slice(0, 8)
+      .replace(/[^A-Za-z0-9]/g, 'x')}`;
+  const auditFor = (subjectId: string) =>
+    db
+      .select()
+      .from(auditLogs)
+      .where(eq(auditLogs.subjectId, subjectId))
+      .orderBy(sql`id`);
+  async function holderOf(keys: string[]) {
+    const slug = `t_${randomToken()
+      .slice(0, 10)
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, 'x')}`;
+    const [r] = await db.insert(roles).values({ slug, name: roleName() }).returning();
+    for (const key of keys) await db.execute(sql`insert into role_permissions values (${r!.id}, ${key})`);
+    const a = await newStaff([r!.slug]);
+    return { role: r!, a };
+  }
+
+  it('answers 401 to every role route without a session, and changes nothing', async () => {
+    const { b } = await admin();
+    const r = (await b.post('/api/v1/admin/roles', { name: roleName(), permissions: [] }).expect(201)).body
+      .data;
+    const anon = request(app);
+    await anon.get('/api/v1/admin/permissions').expect(401);
+    await anon.get('/api/v1/admin/roles').expect(401);
+    await anon.post('/api/v1/admin/roles').send({ name: roleName(), permissions: [] }).expect(401);
+    await anon.patch(`/api/v1/admin/roles/${r.id}`).send({ name: roleName() }).expect(401);
+    await anon.delete(`/api/v1/admin/roles/${r.id}`).expect(401);
+    const [row] = await db.select().from(roles).where(eq(roles.id, r.id));
+    expect(row!.name).toBe(r.name);
+    expect((await auditFor(r.id)).map((e) => e.action)).toEqual(['role.created']);
+  });
+
+  it('keeps passwords, tokens, cookies and raw addresses out of role audit entries', async () => {
+    const { a, b } = await admin();
+    const created = (
+      await b.post('/api/v1/admin/roles', { name: roleName(), permissions: ['audit.view'] }).expect(201)
+    ).body.data;
+    await b.post('/api/v1/admin/auth/confirm-password', { password: PASSWORD }).expect(200);
+    await b
+      .patch(`/api/v1/admin/roles/${created.id}`, { name: roleName(), permissions: ['events.view'] })
+      .expect(200);
+    await b.delete(`/api/v1/admin/roles/${created.id}`).expect(200);
+    const entries = await auditFor(created.id);
+    expect(entries.map((e) => e.action)).toEqual(['role.created', 'role.updated', 'role.deleted']);
+    const cookie = (await db.select().from(staffSessions).where(eq(staffSessions.staffAccountId, a.id)))[0]!;
+    const secrets = [PASSWORD, b.csrf, cookie.id];
+    for (const e of entries) {
+      // Only the documented fields, and nothing secret anywhere in the row.
+      expect(Object.keys(e.data as object).sort()).toEqual(
+        e.action === 'role.updated' ? ['name', 'permissions', 'slug'] : ['name', 'permissions', 'slug'],
+      );
+      const text = JSON.stringify(e);
+      for (const s of secrets) expect(text).not.toContain(s);
+      expect(text).not.toMatch(/127\.0\.0\.1|::1|::ffff/);
+      expect(e).toMatchObject({ actorType: 'staff', actorId: a.id, subjectType: 'role' });
+    }
+  });
+
+  it('ignores body fields the API does not accept: no built-in flag, no chosen slug', async () => {
+    const { b } = await admin();
+    const name = roleName();
+    const res = await b
+      .post('/api/v1/admin/roles', { name, permissions: [], isSystem: true, slug: 'admin', id: randomUUID() })
+      .expect(201);
+    expect(res.body.data).toMatchObject({ isSystem: false, slug: name.toLowerCase().replace(/ /g, '_') });
+    // A later edit cannot make it built in or change its slug either.
+    const edited = await b
+      .patch(`/api/v1/admin/roles/${res.body.data.id}`, { name: roleName(), isSystem: true, slug: 'x_y' })
+      .expect(200);
+    expect(edited.body.data).toMatchObject({ isSystem: false, slug: res.body.data.slug });
+    await b.delete(`/api/v1/admin/roles/${res.body.data.id}`).expect(200);
+  });
+
+  it('validates names and permission lists at their boundaries', async () => {
+    const { b } = await admin();
+    // The unique part comes first: slugs keep only 40 characters, and roles persist between test runs.
+    const sixty = `R${randomToken()
+      .slice(0, 8)
+      .replace(/[^A-Za-z0-9]/g, 'x')}${'a'.repeat(51)}`;
+    expect(sixty).toHaveLength(60);
+    await b.post('/api/v1/admin/roles', { name: sixty, permissions: [] }).expect(201);
+    const bad: object[] = [
+      { name: `${sixty}b`, permissions: [] }, // 61 characters
+      { name: '     ', permissions: [] }, // only spaces
+      { name: ' a ', permissions: [] }, // 1 character after trimming
+      { name: 12345, permissions: [] },
+      { name: roleName(), permissions: 'audit.view' },
+      { name: roleName(), permissions: [42] },
+      { name: roleName(), permissions: Array.from({ length: PERMISSIONS.length + 1 }, () => 'audit.view') },
+      { name: roleName(), permissions: ['AUDIT.VIEW'] },
+      { name: roleName(), permissions: ['audit.view '] },
+    ];
+    for (const body of bad) {
+      const r = await b.post('/api/v1/admin/roles', body);
+      expect([r.status, r.body.error?.code], JSON.stringify(body).slice(0, 80)).toEqual([
+        400,
+        'validation_failed',
+      ]);
+    }
+    // Every key at once is accepted; surrounding spaces in the name are trimmed.
+    const all = await b
+      .post('/api/v1/admin/roles', { name: `  ${roleName()}  `, permissions: [...PERMISSIONS] })
+      .expect(201);
+    expect(all.body.data.name).toBe(all.body.data.name.trim());
+    expect(all.body.data.permissions).toHaveLength(PERMISSIONS.length);
+    const raw = await request(app)
+      .post('/api/v1/admin/roles')
+      .set('x-csrf-token', b.csrf)
+      .set('Content-Type', 'application/json')
+      .set('Cookie', '')
+      .send('{"name": ');
+    expect(raw.status).toBeGreaterThanOrEqual(400);
+    expect(raw.status).toBeLessThan(500);
+  });
+
+  it('applies a change to every session of the holder, not only one', async () => {
+    const boss = await admin();
+    const { role, a } = await holderOf(['users.view']);
+    const one = await staffSignIn(a);
+    const two = await staffSignIn(a);
+    await one.get('/api/v1/admin/audit-logs').expect(403);
+    await two.get('/api/v1/admin/audit-logs').expect(403);
+    await boss.b
+      .patch(`/api/v1/admin/roles/${role.id}`, { permissions: ['users.view', 'audit.view'] })
+      .expect(200);
+    await one.get('/api/v1/admin/audit-logs').expect(200);
+    await two.get('/api/v1/admin/audit-logs').expect(200);
+    await boss.b.patch(`/api/v1/admin/roles/${role.id}`, { permissions: ['users.view'] }).expect(200);
+    await one.get('/api/v1/admin/audit-logs').expect(403);
+    await two.get('/api/v1/admin/audit-logs').expect(403);
+    // Neither session ended.
+    await one.get('/api/v1/admin/staff').expect(200);
+    await two.get('/api/v1/admin/staff').expect(200);
+  });
+
+  it('serialises concurrent edits of one role: both apply in turn and the audit trail chains', async () => {
+    const one = await admin();
+    const two = await admin();
+    const r = (await one.b.post('/api/v1/admin/roles', { name: roleName(), permissions: [] }).expect(201))
+      .body.data;
+    const results = await Promise.all([
+      one.b.patch(`/api/v1/admin/roles/${r.id}`, { permissions: ['audit.view'] }),
+      two.b.patch(`/api/v1/admin/roles/${r.id}`, { permissions: ['events.view'] }),
+    ]);
+    expect(results.map((x) => x.status)).toEqual([200, 200]);
+    const updates = (await auditFor(r.id)).filter((e) => e.action === 'role.updated');
+    expect(updates).toHaveLength(2);
+    const [first, second] = updates.map(
+      (e) => (e.data as { permissions: { before: string[]; after: string[] } }).permissions,
+    );
+    expect(first!.before).toEqual([]);
+    expect(second!.before).toEqual(first!.after); // the second saw the first's result (row lock)
+    const [{ rows }] = [
+      await db.execute<{ k: string }>(
+        sql`select permission_key as k from role_permissions where role_id = ${r.id}`,
+      ),
+    ];
+    expect(rows.map((x) => x.k)).toEqual(second!.after);
+  });
+
+  it('deletes a role once when two deletions race', async () => {
+    const one = await admin();
+    const two = await admin();
+    const r = (await one.b.post('/api/v1/admin/roles', { name: roleName(), permissions: [] }).expect(201))
+      .body.data;
+    const results = await Promise.all([
+      one.b.delete(`/api/v1/admin/roles/${r.id}`),
+      two.b.delete(`/api/v1/admin/roles/${r.id}`),
+    ]);
+    expect(results.map((x) => x.status).sort()).toEqual([200, 404]);
+    expect((await auditFor(r.id)).filter((e) => e.action === 'role.deleted')).toHaveLength(1);
+  });
+
+  // Found defect D-1 in S1.3a-P10a (500 when a role was deleted between the grant check and the insert); fixed
+  // in S1.3a-P10b by running assertCanGrant inside the transaction with a KEY SHARE lock on the roles.
+  it('never leaves a staff member holding a deleted role when deletion races assignment', async () => {
+    const one = await admin();
+    const two = await admin();
+    const statuses: string[] = [];
+    for (let i = 0; i < 8; i++) {
+      const r = (await one.b.post('/api/v1/admin/roles', { name: roleName(), permissions: [] }).expect(201))
+        .body.data;
+      const target = await newStaff([]);
+      const [del, assign] = await Promise.all([
+        one.b.delete(`/api/v1/admin/roles/${r.id}`),
+        two.b.put(`/api/v1/admin/staff/${target.id}/roles`, { roleIds: [r.id] }),
+      ]);
+      statuses.push(`${del.status}/${assign.status}`);
+      const exists = (await db.select().from(roles).where(eq(roles.id, r.id))).length === 1;
+      const held = await db
+        .select()
+        .from(staffAccountRoles)
+        .where(eq(staffAccountRoles.staffAccountId, target.id));
+      // Consistent end states only: deleted and not held, or kept and held (deletion refused as in use).
+      if (del.status === 200) {
+        expect(exists).toBe(false);
+        expect(held).toHaveLength(0);
+      } else {
+        expect(del.status).toBe(409);
+        expect(exists).toBe(true);
+      }
+      // No server error, whichever wins.
+      expect(assign.status, `assignment answered ${assign.status}`).toBeLessThan(500);
+      expect(del.status).toBeLessThan(500);
+    }
+    expect(statuses).toHaveLength(8);
+    // Only the two clean outcomes: the deletion wins (assignment: 400 unknown role) or the assignment wins
+    // (deletion: 409 in use).
+    for (const s of statuses) expect(['200/400', '409/200']).toContain(s);
+  });
+
+  it('never stores an invitation offering a deleted role when deletion races the invitation (D-1)', async () => {
+    const one = await admin();
+    const two = await admin();
+    for (let i = 0; i < 8; i++) {
+      const r = (await one.b.post('/api/v1/admin/roles', { name: roleName(), permissions: [] }).expect(201))
+        .body.data;
+      const email = uniqueEmail('race-invite');
+      const [del, invite] = await Promise.all([
+        one.b.delete(`/api/v1/admin/roles/${r.id}`),
+        two.b.post('/api/v1/admin/staff/invitations', { email, name: 'Race Invitee', roleIds: [r.id] }),
+      ]);
+      expect(`${del.status}/${invite.status}`, 'deletion/invitation').toMatch(/^(200\/400|409\/201)$/);
+      const exists = (await db.select().from(roles).where(eq(roles.id, r.id))).length === 1;
+      const offered = await db.execute(sql`
+        select 1 from staff_invitation_roles sir join staff_invitations si on si.id = sir.invitation_id
+        where si.email = ${email} and sir.role_id = ${r.id}`);
+      if (del.status === 200) {
+        expect(exists).toBe(false);
+        expect(offered.rows).toHaveLength(0);
+        // The refused invitation was not stored at all.
+        expect(
+          await db.select().from(staffInvitations).where(eq(staffInvitations.email, email)),
+        ).toHaveLength(0);
+      } else {
+        expect(exists).toBe(true);
+        expect(offered.rows).toHaveLength(1);
+      }
     }
   });
 });

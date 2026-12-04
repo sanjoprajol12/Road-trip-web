@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Session 23: S1.4-P4 Sign In</title>
+<style>
+  :root { --page:#ffffff; --surface:#f5f6f7; --line:#e1e4e8; --ink:#16181b; --muted:#575c63; --success:#2f6b3d; --warning:#8a5a00; --danger:#b42318; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--page); color:var(--ink); font:16px/1.55 system-ui, sans-serif; }
+  main { max-width:56rem; margin:0 auto; padding:32px 16px 64px; }
+  h1 { font-size:2rem; line-height:1.15; margin:0 0 4px; }
+  h2 { font-size:1.25rem; margin:40px 0 12px; padding-top:16px; border-top:1px solid var(--line); }
+  .meta { color:var(--muted); margin:0 0 24px; }
+  table { width:100%; border-collapse:collapse; font-size:.9375rem; }
+  th, td { text-align:left; vertical-align:top; padding:8px 12px; border-bottom:1px solid var(--line); }
+  th { font-size:.75rem; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); background:var(--surface); }
+  code { font-size:.875em; overflow-wrap:anywhere; }
+  .ok { color:var(--success); font-weight:600; }
+  .warn { color:var(--warning); font-weight:600; }
+  ul, ol { padding-left:20px; }
+  @media (max-width: 640px) { table, thead, tbody, tr, th, td { display:block; } thead { display:none; } td { border:0; padding:4px 12px; } tr { border-bottom:1px solid var(--line); padding:8px 0; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Session 23: S1.4-P4 Sign In</h1>
+  <p class="meta">My Ride Nepal (Node rebuild) · <time datetime="2026-12-03">3 December 2026</time> · part S1.4-P4 · status: READY FOR OWNER VERIFICATION · frontend, backend E2E script and documents · no Docker, no Git activity</p>
+
+  <h2>Approval and order</h2>
+  <p>The owner said "now do the next part" without choosing between P3 and P4. P2's report recommended P4 first (P3's banner and resend are for signed-in riders), so P4 was done; <b>P3 (email confirmation) comes next</b>.</p>
+
+  <h2>Outcome</h2>
+  <ul>
+    <li><b>/sign-in</b> (from the header's "Sign in" and the sign-up page): email and password, checked before sending with the error summary. An unknown email and a wrong password get one message ("The email or password is not correct."; the API gives one answer); a deactivated account gets its own message (the API answers it only after the right password); too many attempts are explained. After any refusal the password field is emptied; the email stays.</li>
+    <li>On success the sign-in answer (new session and CSRF token) becomes the session state at once, and the rider goes to the page asked for (<code>?next=</code>) or home. <b>Only paths on this site are followed</b> (<code>safeNext</code>: no <code>//host</code>, <code>/\host</code>, full addresses, backslashes or control characters), so the link cannot send anyone to another site.</li>
+    <li>A rider sent from a protected page sees "Sign in to continue". A signed-in rider who opens <code>/sign-in</code> is told so. Links: "Forgot your password?" (<code>/forgot-password</code>, built in P5) and "Create an account".</li>
+    <li><b><code>RequireRider</code></b> for the account pages (P6–P9): navigation only (the API decides); without a session it sends to <code>/sign-in?next=…</code>; while the session is unknown it shows the loading state, never the page.</li>
+    <li>Sign-out stays in the header (P1). Suspended riders may sign in to read (G18); unconfirmed riders too (the banner comes in P3).</li>
+  </ul>
+
+  <h2>Files</h2>
+  <ul>
+    <li>Frontend, added: <code>src/features/account/SignInForm.tsx</code>, <code>RequireRider.tsx</code>, <code>next-path.ts</code>, <code>src/pages/sign-in/SignInPage.tsx</code>, <code>SignInPage.test.tsx</code>, <code>e2e/sign-in.spec.ts</code>.</li>
+    <li>Frontend, modified: <code>src/app/routes.tsx</code>, <code>src/i18n/en.ts</code> (sign-in text; <code>invalid_credentials</code>, <code>account_deactivated</code>), <code>e2e/fixtures.ts</code> (rider names).</li>
+    <li>Backend: <code>scripts/e2e-rider-fixtures.ts</code> (riders <code>signin</code>, <code>next</code>, and <code>deactivated</code> with that status), <code>docs/architecture/REQUIREMENTS_INVENTORY.md</code> (SA-1), this report. No API or database change.</li>
+  </ul>
+
+  <h2>Verification</h2>
+  <table>
+    <thead><tr><th>Check</th><th>Result</th></tr></thead>
+    <tbody>
+      <tr><td>Component tests (10): <code>safeNext</code> (accepted and refused forms); checks before sending, the trimmed body, the session taken from the answer (no extra request), going home; returning to <code>next</code>; ignoring another site; one message for wrong credentials, password emptied; deactivated and rate-limit messages; links; the signed-in notice; the guard sending a guest to sign in with the return path, and showing the page to a rider</td><td class="ok">10 passed (first run: 1 test helper error, typing an empty string; fixed). Frontend total 27</td></tr>
+      <tr><td>Frontend and backend <code>npm run check</code></td><td class="ok">passed (27 and 172 tests); 0 vulnerabilities</td></tr>
+      <tr><td><b>Browser tests, run locally</b> (no Docker; Chromium, Firefox, mobile): from the header's link, wrong password then right one by keyboard, header with the name, the password in no URL or storage, sign-out ending the server session, axe and 360 px; returning to the page asked for and ignoring another site in <code>next</code>; a deactivated account refused with its message and no session; plus the earlier specs</td><td class="ok">28 passed, 2 skipped by design (the existing-address sign-up check runs in Chromium only); fixture file deleted after the run</td></tr>
+      <tr><td>WebKit; CI</td><td class="warn">CI only; result pending (needs the updated fixture script on the backend's <code>develop</code>)</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Known issues</h2>
+  <ul>
+    <li>"Forgot your password?" leads to the not-found page until P5; the email's confirmation link until P3.</li>
+    <li>Decisions 3–5 open; ISSUE-001 and ISSUE-002 open; S1.3b awaiting closure; CI results pending.</li>
+  </ul>
+
+  <h2>Owner verification</h2>
+  <ol>
+    <li>On the site, press "Sign in": a wrong password gives "The email or password is not correct." and empties the field; the right one signs you in and the header shows your name.</li>
+    <li>Open <code>/sign-in?next=/sign-up</code> while signed out: "Sign in to continue"; after signing in you are on <code>/sign-up</code>, which says you are signed in.</li>
+    <li>Open <code>/sign-in?next=//example.com</code>: after signing in you are on the home page of this site.</li>
+  </ol>
+
+  <h2>Next part</h2>
+  <p>S1.4-P3: Email confirmation (the link page, resend, the banner for unconfirmed riders). Status: NOT STARTED, waiting for the owner.</p>
+</main>
+</body>
+</html>
