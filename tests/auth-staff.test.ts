@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { pino } from 'pino';
 import request from 'supertest';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { auditLogs } from '../src/common/audit/audit.table.js';
 import { PERMISSION_MODULES, PERMISSIONS } from '../src/common/authz/permissions.js';
 import { createStaffAccount, issueStaffEnrolmentLink, resetStaffMfa } from '../src/modules/admin/console.js';

@@ -45,7 +45,8 @@ const CONFIRMED = [
   'next',
   'reset',
   'profile',
-  'profile-owner',
+  'taken',
+  'changer',
   'security',
 ] as const;
 const DEACTIVATED = ['deactivated'] as const; // S1.4-P4: the sign-in refusal for a closed account
@@ -56,8 +57,11 @@ try {
   const passwordHash = await hashPassword(PASSWORD);
   const fixtures: Record<string, unknown> = {};
   for (const set of sets) {
-    const riders: Record<string, { id: string; email: string; displayName: string }> = {};
-    const takenUsername = `e2e_${run}_${set}`;
+    const riders: Record<
+      string,
+      { id: string; email: string; displayName: string; username: string | null }
+    > = {};
+    const takenUsername = `e2e_${run}_${set}`.slice(0, 30);
     for (const what of [...CONFIRMED, ...DEACTIVATED, ...UNCONFIRMED]) {
       const deactivated = (DEACTIVATED as readonly string[]).includes(what);
       const unconfirmed = (UNCONFIRMED as readonly string[]).includes(what);
@@ -67,14 +71,15 @@ try {
           email: `e2e-${run}-${set}-${what}@example.test`,
           passwordHash,
           displayName: `E2E ${what}`,
+          // S1.4-P6: a username another rider then tries to take (unique per run and browser project).
+          ...(what === 'taken' && { username: takenUsername }),
           emailVerifiedAt: unconfirmed ? null : sql`now()`,
-          ...(what === 'profile-owner' && { username: takenUsername }),
           ...(deactivated && { status: 'deactivated' as const, statusReason: 'E2E fixture' }),
         })
         .returning();
-      riders[what] = { id: u!.id, email: u!.email, displayName: u!.displayName };
+      riders[what] = { id: u!.id, email: u!.email, displayName: u!.displayName, username: u!.username };
     }
-    fixtures[set] = { password: PASSWORD, riders, takenUsername };
+    fixtures[set] = { password: PASSWORD, riders };
   }
   writeFileSync(out, JSON.stringify({ createdAt: new Date().toISOString(), sets: fixtures }), {
     mode: 0o600,
