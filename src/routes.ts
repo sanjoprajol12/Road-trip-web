@@ -4,6 +4,7 @@ import { registerAccountAdmin } from './modules/admin/accounts.routes.js';
 import { registerRoleAdmin } from './modules/admin/roles.routes.js';
 import { registerRiderAuth } from './modules/auth/rider.routes.js';
 import { registerStaffAuth } from './modules/auth/staff-auth.routes.js';
+import { registerSettings } from './modules/settings/settings.routes.js';
 import { registerHealth } from './modules/health/health.routes.js';
 
 // The one place where modules add their routes.
@@ -14,5 +15,6 @@ export function buildApi(ctx: AppContext): ApiRegistry {
   registerStaffAuth(api, ctx);
   registerAccountAdmin(api, ctx);
   registerRoleAdmin(api, ctx);
+  registerSettings(api, ctx);
   return api;
 }

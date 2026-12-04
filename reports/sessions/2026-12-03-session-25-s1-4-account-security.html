@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>S1.4-P7–P10 — Rider account security</title></head>
+<body>
+<main>
+<h1>S1.4-P7–P10 — Rider account security</h1>
+<p>3 December 2026. P7–P9 implemented. P10 browser regression and CI evidence pending.</p>
+<h2>Implementation</h2>
+<p>Reused the existing rider API and the public account page. The password form validates the new password, maps field errors and installs the rotated CSRF token immediately after success. The device list marks the current device and uses confirmation dialogs to sign out one or all other devices. The activity list shows the latest 20 recorded outcomes and formats time in Kathmandu.</p>
+<p>Added <code>ChangePassword.tsx</code>, <code>RiderDevices.tsx</code>, <code>RiderLoginActivity.tsx</code>, their component tests, the shared <code>AccountDate.tsx</code> renderer and <code>e2e/account-security.spec.ts</code>. Updated the account page, text catalogue, rider fixtures, roadmap, inventory and acceptance criteria. No API or database schema change.</p>
+<h2>Verification and security</h2>
+<p>Frontend lint, formatting, type checking, 50 tests and production build passed. The device component test covers both revocations and CSRF. The password test covers field errors, clearing inputs and session token rotation. The activity test checks browser text rendering and the Nepal midnight boundary. The initial time assertion exposed locale fallback and was corrected by selecting an explicit English locale and 24-hour clock.</p>
+<p>Playwright discovered 64 tests across Chromium, Firefox, WebKit and mobile. The E2E services are unavailable locally. Browser execution, full accessibility, 360 px verification and current CI remain pending. Production email and accounts were untouched.</p>
+<h2>Next</h2>
+<p>Continue with S1.5 public rider profiles. Keep S1.4 verification open until the native E2E stack or owner CI results are available.</p>
+</main>
+</body>
+</html>

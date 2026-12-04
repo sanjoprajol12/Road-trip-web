@@ -501,6 +501,24 @@ describe('abuse limits (API_DESIGN §6)', () => {
     await request(limited.app).post('/api/v1/auth/password/forgot').send({ email }).expect(429);
   });
 
+  it('keeps rider resets separate from recovery limits and preserves a token refused with 429', async () => {
+    const resetApp = buildTestApp();
+    try {
+      const { email } = await register();
+      await request(limited.app).post('/api/v1/auth/password/forgot').send({ email }).expect(202);
+      const token = tokenFrom(limited.mails, email, '/reset-password');
+      const resetPath = '/api/v1/auth/password/reset';
+
+      for (let attempt = 0; attempt < 30; attempt++) {
+        await request(limited.app).post(resetPath).send({ token, password: 'short' }).expect(400);
+      }
+      await request(limited.app).post(resetPath).send({ token, password: PASSWORD }).expect(429);
+      await request(resetApp.app).post(resetPath).send({ token, password: PASSWORD }).expect(200);
+    } finally {
+      await resetApp.database.pool.end();
+    }
+  });
+
   it('refuses oversized input before hashing', async () => {
     const res = await request(app)
       .post('/api/v1/auth/login')
@@ -508,4 +526,77 @@ describe('abuse limits (API_DESIGN §6)', () => {
       .expect(400);
     expect(res.body.error.code).toBe('validation_failed');
   });
+});
+
+describe('public rider profile (S1.5)', () => {
+  it('returns only the five public fields and the joined month in Nepal', async () => {
+    const { user } = await verifiedRider();
+    const username = `rider_${user.id.replaceAll('-', '').slice(-18)}`;
+    await db
+      .update(users)
+      .set({
+        username,
+        homeCity: 'Pokhara',
+        bio: 'Test rider bio.',
+        createdAt: new Date('2026-01-31T19:00:00Z'),
+      })
+      .where(eq(users.id, user.id));
+    const response = await request(app).get(`/api/v1/riders/${username}`).expect(200);
+    expect(response.body).toEqual({
+      data: {
+        displayName: user.displayName,
+        username,
+        homeCity: 'Pokhara',
+        bio: 'Test rider bio.',
+        joinedMonth: '2026-02',
+      },
+    });
+  });
+
+  it('returns 404 for unknown, malformed, suspended and deactivated profiles', async () => {
+    const { user } = await verifiedRider();
+    const username = `rider_${user.id.replaceAll('-', '').slice(-18)}`;
+    await request(app).get(`/api/v1/riders/${username}`).expect(404);
+    await request(app).get('/api/v1/riders/INVALID!').expect(404);
+    for (const status of ['suspended', 'deactivated'] as const) {
+      await db
+        .update(users)
+        .set({ username, status, statusReason: 'Test fixture' })
+        .where(eq(users.id, user.id));
+      await request(app).get(`/api/v1/riders/${username}`).expect(404);
+    }
+  });
+});
+
+it('honors the registration switch without creating an account or queuing email', async () => {
+  const rollback = Symbol('roll back test settings');
+  await expect(
+    db.transaction(async (tx) => {
+      const scoped = buildTestApp({
+        database: { pool: database.pool, db: Object.assign(tx, { $client: database.pool }) },
+      });
+      try {
+        await tx.execute(
+          sql`insert into settings ("group", "key", "value") values ('registration', 'config', '{"open": false}')`,
+        );
+        const site = await request(scoped.app).get('/api/v1/site').expect(200);
+        expect(site.body.data).toMatchObject({ name: 'My Ride Nepal', registrationOpen: false });
+        const email = uniqueEmail('closed');
+        const response = await request(scoped.app)
+          .post('/api/v1/auth/register')
+          .send({
+            displayName: 'Test Rider',
+            email,
+            password: PASSWORD,
+          })
+          .expect(403);
+        expect(response.body.error.code).toBe('registration_closed');
+        expect(await tx.select({ id: users.id }).from(users).where(eq(users.email, email))).toEqual([]);
+        expect(scoped.mails).toEqual([]);
+      } finally {
+        await scoped.database.pool.end();
+      }
+      throw rollback;
+    }),
+  ).rejects.toBe(rollback);
 });

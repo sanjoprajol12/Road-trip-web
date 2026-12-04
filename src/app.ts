@@ -23,6 +23,7 @@ export interface AppOptions {
   appUrl: string;
   adminUrl: string;
   ipHmacSecret: string;
+  rateLimitSecret?: string;
   mfaEncryptionKey: string;
   /** Queues an email for the worker. */
   sendMail: (m: MailMessage) => Promise<unknown>;
@@ -50,13 +51,21 @@ export function createApp(options: AppOptions) {
   app.use(
     helmet({ contentSecurityPolicy: { directives: { defaultSrc: ["'none'"], frameAncestors: ["'none'"] } } }),
   );
-  app.use('/api', apiRateLimit(options.rateLimitPerMinute));
+  app.use(
+    '/api',
+    apiRateLimit(
+      options.rateLimitPerMinute,
+      options.database.db,
+      options.rateLimitSecret ?? options.ipHmacSecret,
+    ),
+  );
   app.use(express.json({ limit: '100kb' }));
   app.use(originCheck(options.allowedOrigins));
 
   const ctx: AppContext = {
     database: options.database,
     ipSecret: options.ipHmacSecret,
+    rateLimitSecret: options.rateLimitSecret,
     mfaKey: options.mfaEncryptionKey,
     appUrl: options.appUrl.replace(/\/$/, ''),
     adminUrl: options.adminUrl.replace(/\/$/, ''),

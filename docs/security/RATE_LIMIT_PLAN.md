@@ -8,6 +8,8 @@ Status: **single-instance limitation in force; shared storage planned, not imple
 - This is correct for **exactly one API instance**. With two instances each keeps its own counters, so every limit is effectively multiplied by the number of instances (for example, 10 sign-in guesses a minute instead of 5 with two instances), and a restart clears an attacker's count.
 - Both places are marked in the code with `shortcut:` comments (TD-19). The deployment shape (SYSTEM_ARCHITECTURE §8) states one instance until this plan is done.
 
+Rider and staff reset submissions have separate IP counters (30 per 10 minutes each). Recovery email requests retain their email-and-IP counters. A rate-limited reset never consumes the submitted token.
+
 ## 2. Plan: counters in PostgreSQL (no Redis, TD-13 and TD-19)
 
 | Element | Design |

@@ -71,6 +71,8 @@ Status: **approved** (2026-11-27). The owner answered Q-01, Q-02, Q-20 and Q-22 
 
 ## Phase 5–7: Product stages (vertical slices)
 
+**S1.4 checkpoint (2026-12-03):** P5 email delivery deferred by the owner. P6–P9 private profile, password change, devices and sign-in activity are implemented. P10 browser regression and CI evidence remain open.
+
 | Stage | Scope (inventory rows) | Needs answers | Size |
 |---|---|---|---|
 | **S1 Identity and access** | J2–J4, G1, G2, G3, G4, G15, G16, G18, G20, SA-1…SA-11, P1–P11, login activity, sessions; admin: sign-in, staff, roles, riders, audit log; frontend: sign-up, sign-in, reset, account, profile, sessions | Q-02, Q-17, Q-27 (decided 2026-11-29) | XL |

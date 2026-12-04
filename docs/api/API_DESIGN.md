@@ -86,7 +86,7 @@ Paths are listed without `/api/v1`. "R" = rider session, "perm" = staff permissi
 
 ### S1 Rider authentication and account
 
-Built in S1 (backend, 2026-11-29) as listed, except: `GET /riders/:username` (public profile) is not built yet. The authoritative list is `openapi.json`; rules are in `docs/security/ACCOUNT_AND_SESSION_POLICY.md`.
+Built in S1. Public profiles return display name, username, home city, bio and a Nepal-local joined month (`YYYY-MM`). Unknown, malformed, suspended and deactivated profiles return 404. The authoritative list is `openapi.json`; rules are in `docs/security/ACCOUNT_AND_SESSION_POLICY.md`.
 | Method | Path | Who |
 |---|---|---|
 | GET | `/auth/session` | anyone (rider or `null`, + CSRF token) |
@@ -239,7 +239,7 @@ Built in S1 (backend, 2026-11-29): staff session, login, logout, forgot/reset, c
 | `POST /auth/login`, `/admin/auth/login` | 5 per minute per email + IP |
 | `POST /auth/register` | 5 per hour per IP |
 | password forgot / email resend | 5 per 10 minutes per email + IP |
-| `POST /admin/auth/password/reset` | 30 per 10 minutes per IP, its own counter (owner, 2026-11-29, E3) |
+| `POST /auth/password/reset` and `POST /admin/auth/password/reset` | 30 per 10 minutes per IP and endpoint |
 | `POST /admin/auth/enrolment/start`, `/admin/auth/invitations/accept` | 30 per 10 minutes per IP, each endpoint its own counter (owner, 2026-11-29) |
 | contribution create | 30 per day per rider |
 | reports, confirmations | 30 per day per rider |

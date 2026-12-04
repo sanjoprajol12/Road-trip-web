@@ -50,6 +50,20 @@
       "when": 1795957248814,
       "tag": "0006_staff_mfa_enrolment",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796280270412,
+      "tag": "0007_shared_rate_limits",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796283057725,
+      "tag": "0008_site_settings",
+      "breakpoints": true
     }
   ]
 }

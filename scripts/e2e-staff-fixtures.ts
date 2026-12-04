@@ -136,6 +136,8 @@ try {
     await db.insert(staffInvitationRoles).values({ invitationId: inv!.id, roleId: moderator.id });
     // S1.3 (F3): an administrator, two target staff members and two riders.
     const admin = await enrolledStaff(set, 'admin', ['admin']);
+    const staffAdmin = await enrolledStaff(set, 'staff-admin', ['admin']);
+    const staffActionsAdmin = await enrolledStaff(set, 'staff-actions-admin', ['admin']);
     const targets = [await enrolledStaff(set, 'target-1'), await enrolledStaff(set, 'target-2')];
     const riders = [await rider(set, 'rider-1'), await rider(set, 'rider-2')];
 
@@ -148,6 +150,8 @@ try {
       reset: { email: resettable.email, name: resettable.name, token: resetToken, ...resettableMfa },
       changer: { email: changer.email, name: changer.name, ...changerMfa },
       admin,
+      staffAdmin,
+      staffActionsAdmin,
       targets,
       riders,
     };

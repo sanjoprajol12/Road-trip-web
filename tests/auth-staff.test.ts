@@ -1260,15 +1260,17 @@ describe('one-time-link rate limit (staff set-up links and invitations)', () => 
     }
   });
 
-  it('never consumes a valid link that is refused with 429; it works once the window allows it again', async () => {
+  it('never consumes a valid link that is refused with 429; it still works once from an available bucket', async () => {
     const limited = buildTestApp({ authLimits: { ...DEFAULT_AUTH_LIMITS, tokenLink: 1 } });
-    vi.useFakeTimers({ toFake: ['Date'] }); // only Date: real timers, and the database keeps its own clock
     try {
       // Set-up link.
       const p = await newStaff(['moderator']);
       const link = await enrolmentLink(p.email);
-      const start = (token: string) =>
-        request(limited.app).post('/api/v1/admin/auth/enrolment/start').send({ token });
+      const start = (token: string, ip = '198.51.100.20') =>
+        request(limited.app)
+          .post('/api/v1/admin/auth/enrolment/start')
+          .set('X-Forwarded-For', ip)
+          .send({ token });
       await start('not-a-real-token-1').expect(400); // uses the one allowed attempt
       await start(link).expect(429);
       const [row] = await db
@@ -1286,9 +1288,10 @@ describe('one-time-link rate limit (staff set-up links and invitations)', () => 
       // Invitation.
       const inviter = await newStaff(['admin']);
       const token = await invitation(inviter.id);
-      const accept = (t: string) =>
+      const accept = (t: string, ip = '198.51.100.20') =>
         request(limited.app)
           .post('/api/v1/admin/auth/invitations/accept')
+          .set('X-Forwarded-For', ip)
           .send({ token: t, name: 'Patient Person', password: PASSWORD });
       await accept('not-a-real-token-2').expect(400);
       await accept(token).expect(429);
@@ -1301,20 +1304,17 @@ describe('one-time-link rate limit (staff set-up links and invitations)', () => 
         0,
       );
 
-      // The 10-minute window passes: both links still work, once.
-      vi.setSystemTime(Date.now() + 10 * 60_000 + 1_000);
-      await start(link).expect(200);
+      // An available IP bucket proves the refused links were not consumed.
+      await start(link, '198.51.100.21').expect(200);
       const [used] = await db
         .select()
         .from(staffTokens)
         .where(eq(staffTokens.tokenHash, sha256(link)));
       expect(used!.usedAt).not.toBeNull();
-      await accept(token).expect(201);
-      vi.setSystemTime(Date.now() + 10 * 60_000 + 1_000);
-      await start(link).expect(400);
-      await accept(token).expect(400);
+      await accept(token, '198.51.100.21').expect(201);
+      await start(link, '198.51.100.22').expect(400);
+      await accept(token, '198.51.100.22').expect(400);
     } finally {
-      vi.useRealTimers();
       await limited.database.pool.end();
     }
   });
@@ -1501,15 +1501,15 @@ describe('staff password reset limit (S1.2b, E3)', () => {
     }
   });
 
-  it('never consumes a valid reset token refused with 429; it works once the window allows it', async () => {
+  it('never consumes a valid reset token refused with 429; it still works once from an available bucket', async () => {
     const limited = buildTestApp({ authLimits: { ...DEFAULT_AUTH_LIMITS, tokenLink: 1 } });
-    vi.useFakeTimers({ toFake: ['Date'] });
     try {
       const p = await newStaff(['moderator']);
       const token = await issueToken(db, 'staff', p.id, 'password_reset');
-      const reset = (t: string) =>
+      const reset = (t: string, ip = '198.51.100.20') =>
         request(limited.app)
           .post('/api/v1/admin/auth/password/reset')
+          .set('X-Forwarded-For', ip)
           .send({ token: t, password: `${PASSWORD} new` });
       await reset('not-a-real-token-1').expect(400);
       await reset(token).expect(429);
@@ -1518,12 +1518,9 @@ describe('staff password reset limit (S1.2b, E3)', () => {
         .from(staffTokens)
         .where(eq(staffTokens.tokenHash, sha256(token)));
       expect(row!.usedAt).toBeNull();
-      vi.setSystemTime(Date.now() + 10 * 60_000 + 1_000);
-      await reset(token).expect(200);
-      vi.setSystemTime(Date.now() + 10 * 60_000 + 1_000);
-      await reset(token).expect(400);
+      await reset(token, '198.51.100.21').expect(200);
+      await reset(token, '198.51.100.22').expect(400);
     } finally {
-      vi.useRealTimers();
       await limited.database.pool.end();
     }
   });
@@ -2095,6 +2092,33 @@ describe('roles: security verification (S1.3a-P10a)', () => {
         expect(exists).toBe(true);
         expect(offered.rows).toHaveLength(1);
       }
+    }
+  });
+});
+
+describe('general settings (S2)', () => {
+  it('protects reads and writes, validates input, refreshes the public cache and audits changes', async () => {
+    const path = '/api/v1/admin/settings/general';
+    await request(app).get(path).expect(401);
+    const observer = await moderator();
+    await observer.b.get(path).expect(403);
+    const { a, b } = await admin();
+    const current = (await b.get(path).expect(200)).body.data;
+    await request(app).get('/api/v1/site').expect(200);
+    await b.put(path, { ...current, timeZone: 'Not/AZone' }).expect(400);
+    await b.put(path, { ...current, extra: 'not accepted' }).expect(400);
+    try {
+      await b.put(path, { ...current, tagline: 'Test tagline' }).expect(200);
+      const site = await request(app).get('/api/v1/site').expect(200);
+      expect(site.body.data).toMatchObject({ tagline: 'Test tagline' });
+      const [event] = await db
+        .select()
+        .from(auditLogs)
+        .where(and(eq(auditLogs.actorId, a.id), eq(auditLogs.action, 'settings.updated')));
+      expect(event?.data).toMatchObject({ group: 'general', fields: expect.arrayContaining(['tagline']) });
+      expect(event?.data).not.toHaveProperty('tagline');
+    } finally {
+      await b.put(path, current).expect(200);
     }
   });
 });

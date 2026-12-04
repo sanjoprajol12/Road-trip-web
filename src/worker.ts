@@ -3,6 +3,7 @@ import { createMailer } from './common/mail.js';
 import { createDatabase } from './database/client.js';
 import { emailJobKey, ensureEmailQueue, sealPlainEmailJobs, workEmails } from './jobs/email.js';
 import { createQueue } from './jobs/queue.js';
+import { workRateLimitCleanup } from './jobs/rate-limit.js';
 import { createLogger } from './logger.js';
 
 // Background process (TD-13): `npm run worker`. Same codebase and env as the API, separate process.
@@ -31,6 +32,7 @@ async function sweepPlainEmailJobs() {
 await sweepPlainEmailJobs();
 const sweep = setInterval(() => void sweepPlainEmailJobs(), 10 * 60_000);
 await workEmails(queue, mailer, mailKey);
+await workRateLimitCleanup(queue, database.db);
 logger.info('worker started');
 
 async function shutdown(signal: string) {

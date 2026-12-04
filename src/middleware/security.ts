@@ -1,6 +1,8 @@
 import type { RequestHandler } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { AppError } from '../common/errors.js';
+import { PostgresRateLimitStore } from '../common/rate-limit.js';
+import type { Db } from '../database/client.js';
 
 const UNSAFE = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
@@ -18,11 +20,12 @@ export function originCheck(allowedOrigins: string[]): RequestHandler {
   };
 }
 
-// shortcut: in-memory counters are per process; move to a PostgreSQL store before running a second
-// API instance (TD-19). Keyed by client IP; sign-in routes add their own limits (auth/limits.ts).
-export function apiRateLimit(perMinute: number): RequestHandler {
+// The general per-IP counter shares the database across all API processes.
+export function apiRateLimit(perMinute: number, db: Db, secret: string): RequestHandler {
+  const windowMs = 60_000;
   return rateLimit({
-    windowMs: 60_000,
+    windowMs,
+    store: new PostgresRateLimitStore(db, 'api', secret, windowMs),
     limit: perMinute,
     standardHeaders: 'draft-8',
     legacyHeaders: false,

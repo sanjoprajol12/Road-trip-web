@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { pino } from 'pino';
 import type { MailMessage } from '../src/common/mail.js';
 import { createApp, type AppOptions } from '../src/app.js';
@@ -27,6 +28,7 @@ export function buildTestApp(overrides: Partial<AppOptions> & { databaseUrl?: st
     appUrl: env.APP_URL,
     adminUrl: env.ADMIN_URL,
     ipHmacSecret: env.IP_HMAC_SECRET,
+    rateLimitSecret: randomUUID(),
     mfaEncryptionKey: env.MFA_ENCRYPTION_KEY,
     sendMail: async (m) => {
       mails.push(m);

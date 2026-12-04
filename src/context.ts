@@ -31,6 +31,7 @@ export const DEFAULT_AUTH_LIMITS: AuthLimits = {
 export interface AppContext {
   database: Database;
   ipSecret: string;
+  rateLimitSecret?: string;
   mfaKey: string;
   appUrl: string;
   adminUrl: string;

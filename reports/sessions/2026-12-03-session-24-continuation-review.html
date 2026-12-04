@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Session 24 — Rider account continuation review</title>
+</head>
+<body>
+  <main>
+    <h1>Rider account continuation review</h1>
+    <p>3 December 2026. S1.4-P6 is ready for owner approval.</p>
+    <p>The session 22 closure report records delivery of the S1.3b admin screens. The session 23 reports record public account work through S1.4-P5, covering registration, email confirmation, sign-in and password recovery. ISSUE-001 explains why the main handoff still contains older state and conflict markers.</p>
+    <p>Frontend lint, type checking, formatting, all 44 component and unit tests, and the production build passed. Browser, backend and CI results were not reverified in this session.</p>
+    <h2>S1.4-P6 profile</h2>
+    <p>Add the protected <code>/account</code> page using the existing rider guard and <code>GET</code> and <code>PATCH /api/v1/me/profile</code>. Display the rider’s email as read-only. Allow editing the display name, username, home city and bio. Map the API’s 409 username error to the username field and verify that a successful save updates the account header.</p>
+    <p>Decision 3 is open. The plan recommends hiding the language control until the Nepali catalogue is available. Omit locale from profile updates so existing preferences are preserved.</p>
+    <p>Cover successful saves, duplicate usernames and return after sign-in. The S1.4 plan also calls for browser, accessibility and narrow-screen checks.</p>
+  </main>
+</body>
+</html>

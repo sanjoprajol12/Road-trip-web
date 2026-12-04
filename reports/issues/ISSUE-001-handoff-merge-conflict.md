@@ -1,6 +1,6 @@
 # ISSUE-001: Unresolved merge-conflict markers in `handoff.md`
 
-- **Status:** open, waiting for the owner. Recorded 2026-11-30 (session 22) at the owner's request, as an issue separate from the S1.3b-P1 part.
+- **Status:** resolved locally on 2026-12-03 under the autonomous handover. The session 21 version was preserved as history, and sessions 22–25 were reconciled into the current checkpoint. This report preserves the original findings.
 - **Owner instruction:** do not overwrite or resolve `backend/handoff.md` without the owner's approval.
 
 ## What was found
