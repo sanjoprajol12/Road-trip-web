@@ -594,6 +594,9 @@
           },
           "401": {
             "description": "Not signed in"
+          },
+          "403": {
+            "description": "Not allowed"
           }
         }
       }

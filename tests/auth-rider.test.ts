@@ -1,4 +1,4 @@
-import { eq, sql } from 'drizzle-orm';
+import { eq, inArray, sql } from 'drizzle-orm';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
@@ -438,6 +438,31 @@ describe('password change and devices', () => {
     expect(taken.body.error.fields.username).toBeDefined();
     const res = await one.b.get('/api/v1/me/profile').expect(200);
     expect(res.body.data).toMatchObject({ username: name, homeCity: 'Pokhara', locale: 'ne' });
+  });
+
+  it('lets unconfirmed and suspended riders read their profile but not change it (G2, ISSUE-004)', async () => {
+    const { email } = await register();
+    const unconfirmed = await signedIn(email);
+    await unconfirmed.get('/api/v1/me/profile').expect(200);
+    const refused = await unconfirmed.patch('/api/v1/me/profile', { bio: 'not yet' }).expect(403);
+    expect(refused.body.error.code).toBe('email_unconfirmed');
+
+    const suspended = await verifiedRider();
+    await db.update(users).set({ status: 'suspended' }).where(eq(users.id, suspended.user.id));
+    await suspended.b.get('/api/v1/me/profile').expect(200);
+    const blocked = await suspended.b
+      .patch('/api/v1/me/profile', { username: 'suspended_claim' })
+      .expect(403);
+    expect(blocked.body.error.code).toBe('account_suspended');
+
+    const stored = await db
+      .select({ bio: users.bio, username: users.username })
+      .from(users)
+      .where(inArray(users.email, [email, suspended.email]));
+    expect(stored).toEqual([
+      { bio: null, username: null },
+      { bio: null, username: null },
+    ]);
   });
 });
 
