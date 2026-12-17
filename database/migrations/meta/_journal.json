@@ -64,6 +64,27 @@
       "when": 1796283057725,
       "tag": "0008_site_settings",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797483908562,
+      "tag": "0009_media_claims_destinations",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797484063885,
+      "tag": "0010_destination_slugs",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797484842623,
+      "tag": "0011_roads_services_reports",
+      "breakpoints": true
     }
   ]
 }

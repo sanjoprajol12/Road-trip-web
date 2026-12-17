@@ -4,7 +4,15 @@ import type { Permission } from './permissions.js';
 // Riders and staff are separate identities (Q-02): a request is never both.
 export type Identity =
   | { kind: 'guest' }
-  | { kind: 'rider'; userId: string; emailVerified: boolean; active: boolean }
+  | {
+      kind: 'rider';
+      userId: string;
+      /** The rider proved control of the inbox. Never set by the local demo mode. */
+      emailVerified: boolean;
+      /** Local demo only (RIDER_EMAIL_VERIFICATION_MODE): writes do not wait for the confirmation. */
+      emailCheckWaived: boolean;
+      active: boolean;
+    }
   | {
       kind: 'staff';
       staffId: string;

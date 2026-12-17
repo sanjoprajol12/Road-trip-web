@@ -6,7 +6,7 @@ import type { AppContext } from '../../context.js';
 // Per-route limits (API_DESIGN §6) on top of the general /api limit. Keyed by email + IP where an email is
 // sent, so one attacker cannot lock a rider out from elsewhere, and spraying many emails from one IP still
 // hits the IP part of the general limit.
-function limiter(
+export function limiter(
   ctx: AppContext,
   scope: string,
   windowMs: number,

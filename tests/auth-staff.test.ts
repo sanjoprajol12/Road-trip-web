@@ -1,3 +1,4 @@
+import sharp from 'sharp';
 import { randomUUID } from 'node:crypto';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { pino } from 'pino';
@@ -224,6 +225,25 @@ describe('staff MFA (required, Q-27)', () => {
     expect(login.body.error.code).toBe('mfa_enrolment_required');
     secrets.delete(target.id);
     await staffSignIn(target);
+  });
+});
+
+describe('rider local demo mode leaves staff MFA alone (RIDER_EMAIL_VERIFICATION_MODE)', () => {
+  const demo = buildTestApp({ riderEmailVerification: 'local-demo' });
+  afterAll(() => demo.database.pool.end());
+
+  it('a password alone still reaches no staff route; the TOTP step is still required', async () => {
+    const a = await newStaff(['moderator']);
+    await staffSignIn(a); // enrols the authenticator once
+    const b = browser(demo.app);
+    const login = b.keep(
+      await b.agent.post('/api/v1/admin/auth/login').send({ email: a.email, password: PASSWORD }).expect(200),
+    );
+    expect(login.body.data.mfa).toBe('verify');
+    expect((await b.get('/api/v1/admin/staff').expect(401)).body.error.code).toBe('mfa_required');
+    const code = await totpFor(db, a.id, secrets.get(a.id)!);
+    b.keep(await b.post('/api/v1/admin/auth/mfa/verify', { code }).expect(200));
+    await b.get('/api/v1/admin/riders').expect(200);
   });
 });
 
@@ -2121,4 +2141,147 @@ describe('general settings (S2)', () => {
       await b.put(path, current).expect(200);
     }
   });
+});
+
+describe('maintenance mode (S2)', () => {
+  it('guards the switch and issues read-only links revoked across maintenance periods', async () => {
+    const path = '/api/v1/admin/settings/maintenance';
+    const issue = path + '/preview';
+    const session = '/api/v1/auth/session';
+    const observer = await moderator();
+    await observer.b.put(path, { enabled: true }).expect(403);
+    await observer.b.post(issue).expect(403);
+    const { b } = await admin();
+    await b.put(path, { enabled: 'true' }).expect(400);
+    await b.post(issue).expect(409);
+    try {
+      await b.put(path, { enabled: true }).expect(200);
+      await b.get(path).expect(200, { data: { enabled: true } });
+      await request(app).get('/api/v1/health/live').expect(200);
+      await request(app).get(session).expect('Retry-After', '60').expect(503);
+      const site = await request(app).get('/api/v1/site').expect(200);
+      expect(site.body.data).toMatchObject({ maintenance: true, preview: false });
+      const link = await b.post(issue).expect('Cache-Control', 'no-store').expect(200);
+      const token = new URL(link.body.data.url).hash.slice('#preview='.length);
+      const auth = 'Bearer ' + token;
+      await request(app)
+        .get(session)
+        .set('Authorization', auth + 'x')
+        .expect(503);
+      await request(app).get(session).set('Authorization', auth).expect(200);
+      await request(app).post('/api/v1/auth/register').set('Authorization', auth).expect(503);
+      await b.put(path, { enabled: false }).expect(200);
+      await request(app).get(session).expect(200);
+      await b.put(path, { enabled: true }).expect(200);
+      await request(app).get(session).set('Authorization', auth).expect(503);
+    } finally {
+      await b.put(path, { enabled: false }).expect(200);
+    }
+  });
+});
+
+it('restricts and audits clearing public settings', async () => {
+  const path = '/api/v1/admin/settings/cache/clear';
+  await (await moderator()).b.post(path).expect(403);
+  const { a, b } = await admin();
+  await b.post(path).expect(200, { data: { cleared: true } });
+  const events = await db
+    .select()
+    .from(auditLogs)
+    .where(and(eq(auditLogs.actorId, a.id), eq(auditLogs.action, 'settings.cache_cleared')));
+  expect(events).toHaveLength(1);
+});
+
+it('strips metadata, approves real images, protects draft destinations and blocks deletion in use', async () => {
+  const { b } = await admin();
+  const media = '/api/v1/admin/media';
+  const dest = '/api/v1/admin/destinations';
+  const publicDest = '/api/v1/destinations';
+  const slug = 'test-' + randomUUID();
+  const sample = await sharp({ create: { width: 24, height: 12, channels: 3, background: '#334455' } })
+    .jpeg()
+    .withMetadata()
+    .toBuffer();
+  await b.get('/api/v1/admin/settings/storage').expect(200);
+  await b.post(media).field('alt', 'Invalid').attach('image', Buffer.from('fake'), 'fake.jpg').expect(400);
+  const uploaded = await b
+    .post(media)
+    .field('alt', 'Mountain road')
+    .attach('image', sample, 'test.jpg')
+    .expect(200);
+  const imageId = uploaded.body.data.id;
+  const image = '/api/v1/media/' + imageId + '/image';
+  await request(app).get(image).expect(404);
+  const body = {
+    name: slug,
+    slug,
+    province: 'Bagmati',
+    district: 'Kathmandu',
+    locality: 'Kathmandu',
+    description: 'A test destination',
+    latitude: 27.7,
+    longitude: 85.3,
+    facts: [],
+    imageId,
+    published: false,
+  };
+  await b.post(dest, body).expect(409);
+  await b.post(media + '/' + imageId + '/approve').expect(200);
+  const served = await request(app).get(image).expect(200);
+  const info = await sharp(served.body).metadata();
+  expect(info.format).toBe('webp');
+  expect(info.exif).toBeUndefined();
+  await b.post(dest, { ...body, latitude: 0 }).expect(400);
+  const id = (await b.post(dest, body).expect(200)).body.data.id;
+  await request(app)
+    .get(publicDest + '/' + slug)
+    .expect(404);
+  await b.delete(media + '/' + imageId).expect(409);
+  await b.put(dest + '/' + id, { ...body, published: true }).expect(200);
+  const result = await request(app).get(publicDest).query({ q: slug, province: 'Bagmati' }).expect(200);
+  expect(result.body.data).toMatchObject([{ slug, alt: 'Mountain road' }]);
+  await b.delete(dest + '/' + id).expect(409);
+  await b.put(dest + '/' + id, body).expect(200);
+  await b.delete(dest + '/' + id).expect(200);
+  await b.delete(media + '/' + imageId).expect(200);
+  await request(app).get(image).expect(404);
+});
+
+it('keeps claim decisions independent, private and protected against self-review and races', async () => {
+  const u = await rider();
+  await request(app)
+    .post('/api/v1/auth/email/verify')
+    .send({ token: tokenFrom(mails, u.email, '/verify-email') })
+    .expect(200);
+  const person = browser(app);
+  person.keep(await person.post('/api/v1/auth/login', { email: u.email, password: PASSWORD }).expect(200));
+  const mine = '/api/v1/me/verification-claims';
+  const queue = '/api/v1/admin/verification-claims';
+  const application = { kind: 'contributor', evidence: 'Example of previously published work' };
+  const id = (await person.post(mine, application).expect(200)).body.data.id;
+  await person.post(mine, application).expect(409);
+  await person.post(mine, { ...application, kind: 'organizer' }).expect(200);
+  const own = await admin();
+  const link = '/api/v1/admin/auth/rider-link';
+  await own.b.post(link, { email: u.email, password: PASSWORD }).expect(200);
+  const decision = queue + '/' + id + '/decision';
+  await own.b.post(decision, { status: 'approved' }).expect(403);
+  await own.b.send('delete', link, { email: u.email, password: PASSWORD }).expect(200);
+  await own.b.post(decision, { status: 'approved' }).expect(403);
+  const reviewer = await admin();
+  await reviewer.b.get(queue).expect(200);
+  await reviewer.b.post(decision, { status: 'rejected', reason: 'no' }).expect(400);
+  const results = await Promise.all([1, 2].map(() => reviewer.b.post(decision, { status: 'approved' })));
+  expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
+  await reviewer.b.post(decision, { status: 'suspended', reason: 'Needs evidence review' }).expect(200);
+  await reviewer.b.post(decision, { status: 'reinstated' }).expect(200);
+  const list = await person.get(mine).expect(200);
+  expect(list.body.data).toMatchObject([
+    { kind: 'organizer', status: 'pending' },
+    {
+      status: 'approved',
+      history: [{ status: 'approved' }, { status: 'suspended' }, { status: 'reinstated' }],
+    },
+  ]);
+  expect(JSON.stringify(list.body)).not.toContain(reviewer.a.id);
 });

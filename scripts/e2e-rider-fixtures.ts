@@ -47,7 +47,8 @@ const CONFIRMED = [
   'profile',
   'taken',
   'changer',
-  'security',
+  'devices',
+  'activity',
 ] as const;
 const DEACTIVATED = ['deactivated'] as const; // S1.4-P4: the sign-in refusal for a closed account
 const UNCONFIRMED = ['unconfirmed'] as const; // S1.4-P3: email not confirmed yet (banner, resend, confirm)

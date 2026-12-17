@@ -47,6 +47,11 @@ const sessionState = z
 const accepted = z
   .object({ data: z.object({ status: z.literal('check_email') }) })
   .meta({ id: 'CheckEmail' });
+// `sign_in_now` only in the local demo mode (RIDER_EMAIL_VERIFICATION_MODE): no confirmation email is sent.
+const registerAccepted = z
+  .object({ data: z.object({ status: z.enum(['check_email', 'sign_in_now']) }) })
+  .meta({ id: 'RegisterAccepted' });
+const checkEmail = { data: { status: 'check_email' as const } };
 const done = z.object({ data: z.object({ status: z.literal('ok') }) }).meta({ id: 'Ok' });
 const csrfOnly = z.object({ data: z.object({ csrfToken: z.string() }) }).meta({ id: 'CsrfToken' });
 const profile = z
@@ -98,7 +103,6 @@ const riderOut = (u: UserRow) => ({
   locale: u.locale as Locale,
 });
 const ok = { data: { status: 'ok' as const } };
-const checkEmail = { data: { status: 'check_email' as const } };
 
 export function registerRiderAuth(api: ApiRegistry, ctx: AppContext) {
   const { db } = ctx.database;
@@ -109,6 +113,9 @@ export function registerRiderAuth(api: ApiRegistry, ctx: AppContext) {
   const link = (path: string, token: string) => `${ctx.appUrl}${path}#token=${encodeURIComponent(token)}`;
   const mail = (to: string, m: { subject: string; text: string }) => ctx.sendMail({ to, ...m });
   const loadUser = async (id: string) => (await db.select().from(users).where(eq(users.id, id)))[0]!;
+  const demo = ctx.riderEmailVerification === 'local-demo';
+  // One answer for new and existing emails in either mode, so registration never reveals an account (J2).
+  const registered = { data: { status: demo ? ('sign_in_now' as const) : ('check_email' as const) } };
 
   api.route({
     method: 'get',
@@ -139,7 +146,11 @@ export function registerRiderAuth(api: ApiRegistry, ctx: AppContext) {
       password: z.string().max(1024),
       locale: z.enum(LOCALES as [Locale, ...Locale[]]).default('en'),
     }),
-    response: { status: 202, description: 'Check your email', schema: accepted },
+    response: {
+      status: 202,
+      description: 'Check your email, or sign in (local demo)',
+      schema: registerAccepted,
+    },
     handler: async ({ body }) => {
       if (!(await readSettings(db, 'registration')).open) {
         throw new AppError(403, 'registration_closed', 'Registration is currently closed.');
@@ -154,7 +165,7 @@ export function registerRiderAuth(api: ApiRegistry, ctx: AppContext) {
           existing.email,
           mailText(existing.locale as Locale, 'alreadyRegistered', link('/reset-password', token)),
         );
-        return checkEmail;
+        return registered;
       }
       const token = await db.transaction(async (tx) => {
         const [u] = await tx
@@ -163,10 +174,11 @@ export function registerRiderAuth(api: ApiRegistry, ctx: AppContext) {
           .onConflictDoNothing()
           .returning();
         if (!u) return null; // registered concurrently: same answer
-        return issueToken(tx, 'rider', u.id, 'email_verify');
+        // Local demo: no confirmation link; the account stays unconfirmed (email_verified_at null).
+        return demo ? null : issueToken(tx, 'rider', u.id, 'email_verify');
       });
       if (token) await mail(body.email, mailText(body.locale, 'verifyEmail', link('/verify-email', token)));
-      return checkEmail;
+      return registered;
     },
   });
 

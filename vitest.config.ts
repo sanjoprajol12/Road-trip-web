@@ -8,6 +8,8 @@ export default defineConfig({
   test: {
     include: ['src/**/*.test.ts', 'tests/**/*.test.ts'],
     environment: 'node',
+    // Integration tests toggle site-wide maintenance and registration on one shared test database.
+    fileParallelism: false,
     globalSetup: ['./tests/global-setup.ts'],
   },
 });

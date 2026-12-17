@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Session 26 — College demonstration track and settings screen</title></head>
+<body>
+<main>
+<h1>Session 26 — College demonstration track and settings screen</h1>
+<p>7 December 2026. Demo-ready locally. Everything is uncommitted and waiting for the owner's review.</p>
+
+<h2>Goal</h2>
+<p>Make the product demonstrable at college (master prompt priorities 1–6). SMTP is broken, so rider email confirmation is waived locally. Every staff and security control stays in place. The full concept is shown with clearly labelled preview data, and preview data is replaced with real functionality where the API already exists.</p>
+
+<h2>Rider email confirmation in the local demo</h2>
+<ul>
+<li><code>RIDER_EMAIL_VERIFICATION_MODE</code>, default <code>required</code>. In <code>local-demo</code> a rider can sign in and write without confirming. <code>verified_at</code> stays empty, no token is created or shown, and registration gives the same answer for new and existing addresses.</li>
+<li>The API refuses to start in <code>local-demo</code> under <code>NODE_ENV=production</code> or with non-loopback site URLs. Switching back to <code>required</code> blocks writes from those accounts again.</li>
+<li>These are unchanged and covered by tests: staff two-step verification, CSRF, suspension, 401 for guests, and single-use reset and verify tokens.</li>
+<li>SMTP is recorded as <strong>blocked</strong>, not solved; ISSUE-002 remains open.</li>
+</ul>
+
+<h2>Public product preview (frontend, <code>/demo</code>)</h2>
+<p>The preview covers:</p>
+<ul>
+<li>Explore with filters, destination pages with tabs, route pages with segments and dated reports (stale, conflicting and flagged ones included), and compare.</li>
+<li>Recommendations from a deterministic, explainable engine with versioned rules. Safety exclusions are never relaxed, and missing data lowers the score instead of being filled in. The engine has 11 tests covering the PRD §3 list.</li>
+<li>Along my route, experiences, a report form with a moderation preview, events, and preparation and safety with an offline pack preview.</li>
+<li>My Rides, with a trip planner covering itinerary, budget and fuel, preparation, alternatives and group.</li>
+<li>A status page with presenter notes.</li>
+</ul>
+<p>Every page is labelled as demonstration data, and no fictional route is presented as verified or navigable.</p>
+
+<h2>Staff portal</h2>
+<ul>
+<li><strong>Real: Settings.</strong> General settings and rider registration use the existing API. Each section is shown only to staff with its permission. Changes go through the recent-password flow, client checks mirror the API, and API field errors appear next to their fields. In a manual browser run against the E2E API, a save showed up on the public <code>/api/v1/site</code>.</li>
+<li><strong>Preview:</strong> destinations and routes (with a GPX import check that lists problems by line), the moderation queue, recommendation rules and events. Every action is disabled and names the stage that will bring it. Each navigation item carries the permission its finished screen will need.</li>
+</ul>
+
+<h2>Keeping the preview out of production</h2>
+<p>Both apps import the preview through a single entry module. Unless <code>VITE_DEMO_PREVIEW=true</code>, Vite swaps that module for an empty stand-in, so no preview page, fixture or text enters the module graph. <code>npm run check</code> scans every normal build for preview markers. It checked 16 frontend files and 27 admin files and found none.</p>
+
+<h2>Verification</h2>
+<ul>
+<li><code>npm run check</code> exited 0 in all three repositories:
+  <ul>
+  <li>backend: 196/196 tests</li>
+  <li>frontend: 130/130 tests</li>
+  <li>admin: 148/148 tests</li>
+  </ul>
+  All production audits were clean.</li>
+<li>Chromium at 1366 px and 360 px:
+  <ul>
+  <li>14 public pages and 6 staff pages rendered with no console errors and no horizontal overflow.</li>
+  <li>The recommendation and trip planner flows were exercised by hand.</li>
+  <li>Two layout defects found this way were fixed: the badge width and the mobile navigation.</li>
+  </ul></li>
+<li>The local development and E2E databases were migrated forward with migrations 0007 and 0008 (additive). Only throw-away E2E staff fixtures were used; their file was deleted and the servers were stopped by port.</li>
+<li>Not run: admin browser tests for Settings, WebKit, and screen readers.</li>
+</ul>
+
+<h2>Next</h2>
+<ol>
+<li>The owner reviews and commits the session 26 work.</li>
+<li>The rest of S2: maintenance mode, SMTP settings with encrypted secrets, storage and media, and cache.</li>
+<li>S3, then S4 (destinations). The S4 work replaces the destination preview screens with real ones.</li>
+</ol>
+</main>
+</body>
+</html>

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '../../database/client.js';
@@ -40,8 +41,15 @@ export const defaultGeneral: z.infer<typeof generalSettings> = {
   dateFormat: 'day-month-year',
 };
 
-const defaults = { general: defaultGeneral, registration: { open: true } };
+export const maintenanceSettings = z.strictObject({ enabled: z.boolean() });
+const storedMaintenance = maintenanceSettings.extend({ revision: z.uuid() });
+const defaults = {
+  maintenance: { enabled: false, revision: '' },
+  general: defaultGeneral,
+  registration: { open: true },
+};
 
+export async function readSettings(db: Db, group: 'maintenance'): Promise<z.infer<typeof storedMaintenance>>;
 export async function readSettings(db: Db, group: 'general'): Promise<z.infer<typeof generalSettings>>;
 export async function readSettings(
   db: Db,
@@ -54,16 +62,24 @@ export async function readSettings(db: Db, group: keyof typeof defaults) {
     .where(and(eq(settings.group, group), eq(settings.key, 'config')))
     .limit(1);
   if (!row) return defaults[group];
+  if (group === 'maintenance') return storedMaintenance.parse(row.value);
   return group === 'general' ? generalSettings.parse(row.value) : registrationSettings.parse(row.value);
 }
 
 export async function saveSettings(
   db: Db,
   group: keyof typeof defaults,
-  value: z.infer<typeof generalSettings> | z.infer<typeof registrationSettings>,
+  value:
+    | z.infer<typeof maintenanceSettings>
+    | z.infer<typeof generalSettings>
+    | z.infer<typeof registrationSettings>,
   staffId: string,
 ) {
-  const update = { value, updatedByStaffId: staffId, updatedAt: new Date() };
+  const update = {
+    value: group === 'maintenance' ? { ...value, revision: randomUUID() } : value,
+    updatedByStaffId: staffId,
+    updatedAt: new Date(),
+  };
   await db
     .insert(settings)
     .values({ group, key: 'config', ...update })

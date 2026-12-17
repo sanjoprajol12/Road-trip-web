@@ -1,3 +1,6 @@
+import { registerDestinations } from './modules/destinations/destinations.routes.js';
+import { registerClaims } from './modules/verification/claims.routes.js';
+import { registerMedia } from './modules/media/media.routes.js';
 import type { AppContext } from './context.js';
 import { ApiRegistry } from './http/api.js';
 import { registerAccountAdmin } from './modules/admin/accounts.routes.js';
@@ -16,5 +19,8 @@ export function buildApi(ctx: AppContext): ApiRegistry {
   registerAccountAdmin(api, ctx);
   registerRoleAdmin(api, ctx);
   registerSettings(api, ctx);
+  registerDestinations(api, ctx);
+  registerClaims(api, ctx);
+  registerMedia(api, ctx);
   return api;
 }

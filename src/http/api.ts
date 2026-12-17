@@ -44,6 +44,7 @@ export interface RouteDefinition<
   params?: P;
   query?: Q;
   body?: B;
+  multipart?: boolean;
   /** The success body. Its schema strips any field it does not list before sending (no accidental leaks). */
   response?: { status?: number; description: string; schema: R };
   /** Return the body (validated against `response.schema`), or write to `res` yourself and return nothing. */
@@ -65,6 +66,7 @@ interface StoredRoute {
   params?: AnyObject;
   query?: AnyObject;
   body?: z.ZodType;
+  multipart?: boolean;
   response?: { status?: number; description: string; schema: z.ZodType };
 }
 
@@ -106,7 +108,7 @@ function guard(def: StoredRoute): RequestHandler | undefined {
       return (req, _res, next) => {
         const id = req.identity;
         if (id.kind !== 'rider') return next(new AppError(401, 'unauthenticated', 'Please sign in.'));
-        if (!id.emailVerified)
+        if (!id.emailVerified && !id.emailCheckWaived)
           return next(new AppError(403, 'email_unconfirmed', 'Please confirm your email address first.'));
         if (!id.active)
           return next(new AppError(403, 'account_suspended', 'This account cannot make changes.'));
@@ -232,7 +234,26 @@ export class ApiRegistry {
         ...((r.params || r.query) && {
           requestParams: { ...(r.params && { path: r.params }), ...(r.query && { query: r.query }) },
         }),
-        ...(r.body && { requestBody: { content: { 'application/json': { schema: r.body } } } }),
+        ...(r.multipart
+          ? {
+              requestBody: {
+                required: true,
+                content: {
+                  'multipart/form-data': {
+                    schema: {
+                      type: 'object',
+                      required: ['image', 'alt'],
+                      properties: {
+                        image: { type: 'string', format: 'binary' },
+                        alt: { type: 'string' },
+                        credit: { type: 'string' },
+                      },
+                    },
+                  },
+                },
+              },
+            }
+          : r.body && { requestBody: { content: { 'application/json': { schema: r.body } } } }),
         responses,
       } as never;
     }

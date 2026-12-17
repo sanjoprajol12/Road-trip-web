@@ -1,16 +1,44 @@
 # Development Handoff
 
-Last updated: 2026-12-03, session 25.
+Last updated 2026-12-17
 
-## Current state
+## S2 maintenance mode
 
-- The three repositories remain independent. The owner authorizes autonomous implementation and read-only Git inspection. Changes stay local. No commits, pushes, Docker, live accounts or production changes.
-- S1.1 staff MFA enrolment and S1.2/S1.2b staff authentication and account controls are implemented. S1.3a roles were closed by the owner in session 22. S1.3b P1–P10 (Audit, Riders and Staff) are implemented. Admin browser CI and owner verification are still open. The latest local admin component suite passed 131 tests.
-- S1.4 P1–P9 are implemented. Session 23 covers P1–P5, session 24 covers the private profile, and session 25 covers password change, signed-in devices and sign-in activity. The owner tried P5 and did not receive email, then deferred that problem. P10 remains open for full email and browser regression evidence.
-- S1.5 public rider profiles are implemented with an explicit five-field projection and a uniform 404 for missing and inactive profiles. The API contract and both consumers' generated types were updated.
-- Native scratch PostgreSQL was used for local tests. The non-Mailpit backend suite passed 166 tests, including public profile privacy and OpenAPI drift. Frontend lint, type checks, build and 52 tests passed. See the latest session report for actual browser execution.
-- Remaining items include the development SMTP problem, admin CI, WebKit host libraries, shared rate limits (R1), ISSUE-002 and the subsequent product stages in the roadmap. Until R1 passes, only one API instance is supported.
-- ISSUE-001 was recovered using the session reports. The older side of each conflict duplicated the session 20 checkpoint, which is preserved in the session 20 entry below. The newer side is retained as historical context.
+Staff with `settings.maintenance.manage` can close and reopen the site under Settings. Changes and preview issuance require a recent password and are audited. A preview link grants anyone holding it read-only access for ten minutes within the same maintenance period. Keep links private. Reloading loses the in-memory credential. Ordinary public API requests receive 503 during maintenance except for site settings, health and logout. Staff access remains available.
+
+Backend 198 tests, frontend 137 and admin 149 passed. Chromium passed the two Settings journeys against isolated E2E data. To repeat the cross-app journey use a dedicated database run with APP_URL=http://localhost:4273 and ADMIN_URL=http://localhost:4274, the public build served on 4273 with API_TARGET=http://localhost:4001 and E2E_MAINTENANCE=1 on the admin Chromium settings test. Use fresh staff fixtures per run.
+
+Remaining work includes encrypted settings and SMTP delivery, storage and media, cache management and date preferences.
+
+## Earlier S2 public settings follow-up
+
+- Public header and homepage use the saved site name, tagline, description and contact information. The guest links and sign-up form respect closed registration. A registration rejection refreshes stale settings.
+- Frontend passed 135 tests, lint, types, formatting, build and demo exclusion. Admin `e2e/settings.spec.ts` passed on Chromium, Firefox and mobile with `ADMIN_URL=http://localhost:4274` on the isolated E2E API. The test saves the existing name to avoid changing shared settings. WebKit could not launch due to missing host libraries.
+- Still open are date and time preferences, browser coverage of the registration toggle, SMTP, encrypted settings, media and cache.
+
+## Session 26 snapshot (2026-12-07)
+
+
+- **Goal now (owner, 2026-12-07):** a college-demonstration-ready product first, then the production platform (`CLAUDE_MASTER_PROMPT.md`, `PRODUCT_REQUIREMENTS.md`, `BASE_ENGINEERING_REFERENCE.md` in the workspace folder). Autonomous implementation is authorised; no Git mutations, Docker, deployments, purchases or real staff account operations.
+- **Repositories:** last owner commits backend 42e64aa (R1 shared rate limits and S2 general/registration settings came in 50782de), frontend b0e9f01 (merge). Everything from session 26 is **uncommitted** in all three repositories (file list below).
+- **Done and tested:** S1.1–S1.5 (identity and access; S1.4-P10 browser/CI evidence still open), R1 shared rate limits (`RATE_LIMIT_PLAN.md`: implemented), S2 general and registration settings API, and now the staff portal Settings screen.
+- **Demo track (session 26):** rider email confirmation can be waived locally (`RIDER_EMAIL_VERIFICATION_MODE=local-demo`); a public product preview at `/demo/*` and a staff portal **Product preview** at `/preview/*`, both only in `VITE_DEMO_PREVIEW=true` builds and checked out of normal builds. Run guide: `docs/demo/LOCAL_DEMO.md`.
+- **Blocked:** development SMTP does not deliver (ISSUE-002 open; recorded as blocked, not solved). Email-dependent browser evidence (S1.4-P5/P10) waits for it.
+- **Checks 2026-12-07:** `npm run check` exit 0 in all three: backend 196/196, frontend 130/130, admin 148/148; `verify-no-demo` passed in frontend and admin.
+- **Next:** owner review and commit of session 26; then S2 remainder (maintenance mode, SMTP settings with encrypted secrets, storage/media, cache), then S3 and S4 (destinations), replacing the matching preview screens as each stage ships.
+
+## Session 26 (2026-12-07): college demonstration track, settings screen
+
+- **Goal:** demo-ready product (master prompt priorities 1–6) without weakening any security control.
+- **Email bypass (backend):** `RIDER_EMAIL_VERIFICATION_MODE` (`required` default | `local-demo`) in `src/config/env.ts`; startup refuses `local-demo` with `NODE_ENV=production` or non-loopback `APP_URL`/`ADMIN_URL`. The rider identity gets `emailCheckWaived`; the `rider-write` guard in `src/http/api.ts` accepts it. `verified_at` is never set and no token is issued; registration answers `sign_in_now` (new `RegisterAccepted` schema) for new and existing emails alike; `/site` reports the mode. Staff MFA unchanged (test). New `tests/email-verification-mode.test.ts`; additions in `tests/route-registry.test.ts`, `tests/auth-staff.test.ts`. `openapi.json` regenerated (additive), and both apps' types regenerated.
+- **Frontend:** sign-up shows "sign in now" in demo mode, the unconfirmed banner explains the demo honestly (no resend). Public product preview `src/demo/` (fixtures, deterministic explainable recommendation engine with versioned rules and 11 tests, explore/destination/route/compare/along-my-route/experiences/report/events/safety/My Rides with trip planner/status pages). `npm run dev:demo`; `scripts/verify-no-demo.mjs` in `check`.
+- **Admin:** real **Settings** screen (`/settings`: General and Rider registration, each shown only with its permission, recent-password flow, API field errors on their fields) in `src/features/settings/`, `src/pages/settings/`, `SelectField`; `canSee`/`RequirePermission` accept a list (any one). **Product preview** `src/preview/` (destinations and routes with a GPX import check, moderation queue, recommendation rules, events; every action disabled with the stage that brings it), behind the same alias; `npm run dev:demo`; `scripts/verify-no-demo.mjs` in `check`.
+- **Database:** the local dev and E2E databases were migrated forward (0007, 0008; additive) so `/site` works. No other database change.
+- **Browser evidence:** demo builds served on spare ports against the dev API (public) and the E2E API with throw-away E2E staff fixtures (admin), Chromium at 1366 px and 360 px: every page renders, no console errors, no horizontal overflow. A real settings save through the staff portal changed the E2E database and showed on `/site`. Fixed from it: the demo badge stretched across the hero; the demo navigation wrapped onto four rows on phones (now scrolls). Servers stopped by port, fixtures file deleted.
+- **Failed attempts:** a second Vite dev server for the same project is refused by Vite's lock (used a demo build + `vite preview` instead); a TOTP code from the next time step was refused (used the current one).
+- **Docs:** `docs/demo/LOCAL_DEMO.md` (new), roadmap (R1 status, S2 status, demo track), inventory S1/S2/S4, `RATE_LIMIT_PLAN.md` status, report `reports/sessions/2026-12-07-session-26-demo-track.html`.
+- **Uncommitted files:** backend: `.env.example`, `openapi.json`, `scripts/e2e-rider-fixtures.ts`, `src/app.ts`, `src/common/authz/identity.ts`, `src/config/env.ts`, `src/context.ts`, `src/http/api.ts`, `src/modules/auth/rider.routes.ts`, `src/modules/auth/sessions.ts`, `src/modules/settings/settings.routes.ts`, `src/openapi.ts`, `src/server.ts`, `tests/auth-staff.test.ts`, `tests/route-registry.test.ts`, `tests/email-verification-mode.test.ts`, `handoff.md`, the docs above. Frontend and admin: see `git status` in each (new `src/demo/`, `src/preview/`, `scripts/verify-no-demo.mjs`, settings feature).
+- **Not done / open:** admin browser tests for Settings (component tests and one manual browser save only); WebKit and screen readers not run; the public site does not display the general settings yet; preview screens have no Nepali text (Q-17: English until a human translation exists).
 
 ## Historical checkpoint from session 21
 

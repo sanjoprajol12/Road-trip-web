@@ -18,6 +18,7 @@ const document = buildOpenApi(
     sendMail: async () => {},
     breachCheck: noBreachCheck,
     limits: DEFAULT_AUTH_LIMITS,
+    riderEmailVerification: 'required',
   }),
 );
 writeFileSync('openapi.json', JSON.stringify(document, null, 2) + '\n');

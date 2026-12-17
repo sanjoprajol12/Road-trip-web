@@ -21,6 +21,7 @@ export function buildTestApp(overrides: Partial<AppOptions> & { databaseUrl?: st
   const mails: MailMessage[] = [];
   const app = createApp({
     database,
+    mediaRoot: 'storage/test-media',
     logger: silent,
     allowedOrigins: [env.APP_URL, env.ADMIN_URL],
     rateLimitPerMinute: 1000,
