@@ -11,6 +11,7 @@ import type { AppContext } from '../../context.js';
 import type { ApiRegistry } from '../../http/api.js';
 import { limiter } from '../auth/limits.js';
 import { destinations } from '../destinations/destinations.table.js';
+import { readSettings } from '../settings/settings.js';
 import { media } from './media.table.js';
 
 const limit = 8 * 1024 * 1024;
@@ -109,18 +110,21 @@ export function registerMedia(api: ApiRegistry, ctx: AppContext) {
       description: 'Library',
       schema: z.object({ data: z.array(entry) }).meta({ id: 'MediaLibrary' }),
     },
-    handler: async ({ query }) => ({
-      data: (
-        await db
-          .select({ item: media, uses: count(destinations.id) })
-          .from(media)
-          .leftJoin(destinations, eq(media.id, destinations.imageId))
-          .groupBy(media.id)
-          .orderBy(desc(media.createdAt), media.id)
-          .limit(30)
-          .offset(query.offset)
-      ).map((r) => ({ ...r.item, uses: r.uses })),
-    }),
+    handler: async ({ query }) => {
+      const images = Object.values((await readSettings(db, 'general')).front?.images ?? {});
+      return {
+        data: (
+          await db
+            .select({ item: media, uses: count(destinations.id) })
+            .from(media)
+            .leftJoin(destinations, eq(media.id, destinations.imageId))
+            .groupBy(media.id)
+            .orderBy(desc(media.createdAt), media.id)
+            .limit(30)
+            .offset(query.offset)
+        ).map((r) => ({ ...r.item, uses: r.uses + images.filter((id) => id === r.item.id).length })),
+      };
+    },
   });
   api.route({
     ...staff,
@@ -230,7 +234,9 @@ export function registerMedia(api: ApiRegistry, ctx: AppContext) {
           .from(destinations)
           .where(eq(destinations.imageId, id))
           .limit(1);
-        if (used) throw new AppError(409, 'media_in_use', 'This image is in use.');
+        const siteImages = (await readSettings(tx, 'general')).front?.images ?? {};
+        if (used || Object.values(siteImages).includes(id))
+          throw new AppError(409, 'media_in_use', 'This image is in use.');
         await tx.delete(media).where(eq(media.id, id));
         await recordAudit(
           tx,

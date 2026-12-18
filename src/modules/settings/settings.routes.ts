@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { and, eq } from 'drizzle-orm';
+import { media } from '../media/media.table.js';
+import { and, eq, inArray } from 'drizzle-orm';
 import { settings } from './settings.table.js';
 import { z } from 'zod';
 import { recordAudit } from '../../common/audit/audit.js';
@@ -20,6 +21,9 @@ const registrationResponse = z.object({ data: registrationSettings }).meta({ id:
 const publicResponse = z
   .object({
     data: generalSettings.extend({
+      frontMedia: z
+        .array(z.object({ id: z.uuid(), alt: z.string(), credit: z.string().nullable() }))
+        .optional(),
       maintenance: z.boolean(),
       preview: z.boolean(),
       registrationOpen: z.boolean(),
@@ -93,6 +97,16 @@ export function registerSettings(api: ApiRegistry, ctx: AppContext) {
       return {
         data: {
           ...general,
+          ...(general.front?.images && Object.keys(general.front.images).length
+            ? {
+                frontMedia: await db
+                  .select({ id: media.id, alt: media.alt, credit: media.credit })
+                  .from(media)
+                  .where(
+                    and(eq(media.approved, true), inArray(media.id, Object.values(general.front.images))),
+                  ),
+              }
+            : {}),
           maintenance: res.locals.maintenance,
           preview: res.locals.preview,
           registrationOpen: registration.open,
@@ -182,6 +196,23 @@ export function registerSettings(api: ApiRegistry, ctx: AppContext) {
       handler: async ({ body: value, req }) => {
         const staffId = req.auth!.accountId;
         await db.transaction(async (tx) => {
+          if ('front' in value && value.front?.images) {
+            const ids = [...new Set(Object.values(value.front.images))];
+            if (ids.length) {
+              const rows = await tx
+                .select({ id: media.id })
+                .from(media)
+                .where(and(eq(media.approved, true), inArray(media.id, ids)))
+                .orderBy(media.id)
+                .for('share');
+              if (rows.length !== ids.length)
+                throw new AppError(
+                  409,
+                  'image_unavailable',
+                  'Select approved images from the media library.',
+                );
+            }
+          }
           await saveSettings(tx, group, value, staffId);
           if (group === 'general') await invalidate(tx, staffId);
           await recordAudit(

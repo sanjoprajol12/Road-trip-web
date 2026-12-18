@@ -93,6 +93,7 @@ export const detail = summary
   })
   .meta({ id: 'RoadDetail' });
 export const filters = z.object({
+  q: z.string().trim().max(120).optional(),
   destination: z.uuid().optional(),
   difficulty: difficulty.optional(),
   province: name.optional(),
@@ -181,6 +182,7 @@ export function roadStore(ctx: AppContext) {
         and(
           admin ? undefined : eq(r.published, true),
           key ? eq(r.slug, key) : undefined,
+          q.q ? sql`strpos(lower(${r.name}), lower(${q.q})) > 0` : undefined,
           q.difficulty ? eq(r.difficulty, q.difficulty) : undefined,
         ),
       )

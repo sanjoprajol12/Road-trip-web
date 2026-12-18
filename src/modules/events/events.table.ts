@@ -1,5 +1,6 @@
 import { pgTable, uuid, text, integer, timestamp, index, boolean, uniqueIndex } from 'drizzle-orm/pg-core';
 import { users } from '../auth/auth.tables.js';
+import { roads } from '../roads/roads.table.js';
 const id = () => uuid().primaryKey().defaultRandom();
 const rider = () =>
   uuid()
@@ -10,6 +11,7 @@ export const events = pgTable(
   {
     id: id(),
     hostId: rider(),
+    routeId: uuid().references(() => roads.id, { onDelete: 'set null' }),
     name: text().notNull(),
     description: text().notNull(),
     meeting: text().notNull(),

@@ -9,3 +9,6 @@ coverage/
 !.env.example
 !.env.*.example
 storage/
+
+# Generated screenshot directories belong outside the repository.
+/reports/sessions/*/

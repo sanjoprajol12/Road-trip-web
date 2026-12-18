@@ -2129,9 +2129,19 @@ describe('general settings (S2)', () => {
     await b.put(path, { ...current, timeZone: 'Not/AZone' }).expect(400);
     await b.put(path, { ...current, extra: 'not accepted' }).expect(400);
     try {
-      await b.put(path, { ...current, tagline: 'Test tagline' }).expect(200);
+      const appearance = {
+        primary: '#622881',
+        hero: '#193024',
+        button: '#304171',
+        field: '#ffefec',
+        secondary: '#fdd361',
+        navigation: '#191224',
+        footer: '#101933',
+      };
+      await b.put(path, { ...current, appearance: { ...appearance, primary: 'url(invalid)' } }).expect(400);
+      await b.put(path, { ...current, appearance, tagline: 'Test tagline' }).expect(200);
       const site = await request(app).get('/api/v1/site').expect(200);
-      expect(site.body.data).toMatchObject({ tagline: 'Test tagline' });
+      expect(site.body.data).toMatchObject({ appearance, tagline: 'Test tagline' });
       const [event] = await db
         .select()
         .from(auditLogs)
@@ -2227,7 +2237,28 @@ it('strips metadata, approves real images, protects draft destinations and block
     published: false,
   };
   await b.post(dest, body).expect(409);
+  const generalPath = '/api/v1/admin/settings/general';
+  const original = (await b.get(generalPath).expect(200)).body.data;
+  const front = {
+    images: { banner: imageId },
+    labels: { primary: 'Find rides' },
+    links: { primary: 'routes' },
+  };
+  await b.put(generalPath, { ...original, front }).expect(409);
   await b.post(media + '/' + imageId + '/approve').expect(200);
+  try {
+    await b
+      .put(generalPath, { ...original, front: { links: { primary: 'https://example.org' } } })
+      .expect(400);
+    await b.put(generalPath, { ...original, front }).expect(200);
+    expect((await request(app).get('/api/v1/site').expect(200)).body.data).toMatchObject({
+      front,
+      frontMedia: [{ id: imageId, alt: 'Mountain road' }],
+    });
+    await b.delete(media + '/' + imageId).expect(409);
+  } finally {
+    await b.put(generalPath, original).expect(200);
+  }
   const served = await request(app).get(image).expect(200);
   const info = await sharp(served.body).metadata();
   expect(info.format).toBe('webp');
@@ -2720,6 +2751,19 @@ it('publishes routes with real geometry, moderates road reports and isolates inb
     (await stranger.b.post('/api/v1/me/export').expect(200)).body.data.submittedServiceFlags,
   ).toMatchObject([{ observationId: noteId, kind: 'dangerous', resolvedAt: expect.any(String) }]);
   await b.post(decisionPath, { status: 'published', updatedAt: await revision() }).expect(409);
+  const delivery = '/api/v1/me/inbox-preferences';
+  const defaults = { roadFlags: true, serviceFlags: true };
+  const chosen = { ...defaults, serviceFlags: false };
+  await request(app).get(delivery).expect(401);
+  await stranger.b.get(delivery).expect(200, { data: defaults });
+  await stranger.b.put(delivery, { ...chosen, security: false }).expect(400);
+  await stranger.b.put(delivery, chosen).expect(200, { data: chosen });
+  await stranger.b.get(delivery).expect(200, { data: chosen });
+  await person.get(delivery).expect(200, { data: defaults });
+  expect((await stranger.b.post('/api/v1/me/export').expect(200)).body.data.notificationPreferences).toEqual([
+    chosen,
+  ]);
+  const oldInbox = (await stranger.b.get(inbox).expect(200)).body.data;
   await stranger.b.post(flagService, danger).expect(200);
   await b
     .post(decisionPath, {
@@ -2729,6 +2773,8 @@ it('publishes routes with real geometry, moderates road reports and isolates inb
     })
     .expect(200);
   expect((await request(app).get(publicNotes).expect(200)).body.data).toEqual([]);
+  expect((await stranger.b.get(inbox).expect(200)).body.data).toEqual(oldInbox);
+  await stranger.b.put(delivery, defaults).expect(200);
   await stranger.b.post(flagService, danger).expect(404);
   await person.put(ownNotes + '/' + noteId, { ...revised, updatedAt: await revision() }).expect(200);
   await b.post(decisionPath, { status: 'published', updatedAt: await revision() }).expect(200);
@@ -2811,12 +2857,74 @@ it('enforces event capacity during concurrent joins, promotes the waitlist and r
     .expect(200);
   const review = '/api/v1/admin/verification-claims/' + claim.body.data.id + '/decision';
   await reviewer.b.post(review, { status: 'approved' }).expect(200);
-  const url = mine + '/' + (await owner.b.post(mine, event).expect(200)).body.data.id;
+  const slug = 'event-' + randomUUID();
+  async function checkpoint(suffix: string) {
+    const result = await reviewer.b
+      .post('/api/v1/admin/destinations', {
+        name: slug + suffix,
+        slug: slug + suffix,
+        province: 'Bagmati',
+        district: 'Kathmandu',
+        locality: 'Kathmandu',
+        description: 'Event route checkpoint',
+        latitude: 27.7,
+        longitude: 85.3 + Number(suffix) / 100,
+        facts: [],
+        imageId: null,
+        published: true,
+      })
+      .expect(200);
+    return result.body.data.id as string;
+  }
+  const origin = await checkpoint('0');
+  const end = await checkpoint('1');
+  const routeBody = {
+    slug,
+    name: slug,
+    difficulty: 'easy',
+    season: null,
+    published: false,
+    segments: [
+      {
+        origin,
+        end,
+        km: 2,
+        minutes: 20,
+        surface: 'Paved',
+        track: [
+          [85.3, 27.7],
+          [85.31, 27.7],
+        ],
+      },
+    ],
+  };
+  const routePath = '/api/v1/admin/routes';
+  const routeId = (await reviewer.b.post(routePath, routeBody).expect(200)).body.data.id;
+  await owner.b.post(mine, { ...event, routeId }).expect(404);
+  await reviewer.b.put(routePath + '/' + routeId, { ...routeBody, published: true, version: 1 }).expect(200);
+  const url = mine + '/' + (await owner.b.post(mine, { ...event, routeId }).expect(200)).body.data.id;
   await owner.b.post(url + '/status', { action: 'publish' }).expect(200);
+  const listed = await request(app).get('/api/v1/events').expect(200);
+  const publishedEvent = listed.body.data.find((entry: { id: string }) => url.endsWith('/' + entry.id));
+  expect(publishedEvent.route).toEqual({ slug, name: slug });
+  const choices = await request(app).get('/api/v1/routes').query({ q: slug.toUpperCase() }).expect(200);
+  expect(choices.body.data.map((choice: { id: string }) => choice.id)).toEqual([routeId]);
+  await reviewer.b.put(routePath + '/' + routeId, { ...routeBody, version: 2 }).expect(200);
+  const retired = await request(app).get('/api/v1/events').expect(200);
+  const activeEvent = retired.body.data.find((entry: { id: string }) => entry.id === publishedEvent.id);
+  expect(activeEvent.route).toBeNull();
+
   await Promise.all([a, b].map((x) => x.b.post(url + '/participation', { action: 'join' }).expect(200)));
   const roster = (await owner.b.get(url + '/participants').expect(200)).body.data;
   expect(roster.map((r: { status: string }) => r.status).sort()).toEqual(['approved', 'waitlisted']);
   const first = (await a.b.get(mine)).body.data[0].joined === 'approved' ? a : b;
+  await first.b.put(url + '/route', { routeId: null }).expect(404);
+  await owner.b.put(url + '/route', { routeId }).expect(404);
+  await owner.b.put(url + '/route', { routeId: null }).expect(200);
+  const inbox = await first.b.get('/api/v1/me/notifications').expect(200);
+  expect(inbox.body.data).toEqual(
+    expect.arrayContaining([expect.objectContaining({ kind: 'event', status: 'route-changed' })]),
+  );
   await first.b.post(url + '/participation', { action: 'leave' }).expect(200);
   const next = first === a ? b : a;
   expect((await next.b.get(mine)).body.data[0].joined).toBe('approved');

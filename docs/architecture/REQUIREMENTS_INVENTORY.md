@@ -378,7 +378,7 @@ Backend: CMS module (one entry pipeline for structured types), media library, me
 | X7 | Browser support: Chromium, Firefox and WebKit/Safari, current and previous versions | — | — | S16 | — | — |
 | X8 | CI: lint, type-check, tests, build and dependency audit per app | — | — | F | `.github/workflows/ci.yml` in each repository; `npm run check` in each | local run passed 2026-11-27; GitHub run pending a remote |
 | X9 | Performance budgets (Core Web Vitals, bundle size, API p95) | — | — | S16 | — | — |
-| X10 | In-app notifications; email for important events (which events: settings S11) | R | — | S7 | Partial · community | API suite · partial coverage |
+| X10 | In-app notifications; email for important events (which events: settings S11) | R | — | S7 | Partial · community inbox and flag preferences | PASS · auth-staff.test.ts and header.spec.ts for opt-out, isolation and persistence |
 | X11 | Rate limiting and abuse protection; CAPTCHA if approved (Q-25) | — | — | F | partial: `/api` rate limit, origin check; per-route limits come with their routes | `tests/security.test.ts` |
 | X12 | API documentation (OpenAPI) generated from the same schemas the API validates with | — | — | F | `src/modules/docs/openapi.ts`, `openapi.json`, web apps `npm run api:types` | `tests/openapi.test.ts`; CI type drift check |
 | I-1…I-8 | Three independent applications: own entry point, development command, build, environment and deployment configuration; business logic only in the backend (N8, MB §3) | — | — | F | partial: entry points, dev commands, builds, env files done; deployment configs (I-6) wait for the host (Q-19) | independence check 2026-11-27 (session-02 report); E2E per app |

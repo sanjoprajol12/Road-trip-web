@@ -1,3 +1,4 @@
+import { registerInboxPreferences } from './modules/community/inbox-preferences.js';
 import { registerServiceNotes } from './modules/community/service-notes.routes.js';
 import { registerPreferences } from './modules/roads/preferences.routes.js';
 import { registerPhotos } from './modules/community/photos.js';
@@ -38,6 +39,7 @@ export function buildApi(ctx: AppContext): ApiRegistry {
   registerTrips(api, ctx);
   registerCommunity(api, ctx);
   registerServiceNotes(api, ctx);
+  registerInboxPreferences(api, ctx);
   registerPhotos(api, ctx);
   registerRoads(api, ctx);
   registerPreferences(api, ctx);

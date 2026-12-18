@@ -2466,6 +2466,191 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "front": {
+                    "type": "object",
+                    "properties": {
+                      "images": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string",
+                          "enum": [
+                            "logo",
+                            "banner",
+                            "account",
+                            "places",
+                            "events",
+                            "library",
+                            "destinationsCover",
+                            "routesCover",
+                            "placesCover",
+                            "eventsCover",
+                            "libraryCover"
+                          ]
+                        },
+                        "additionalProperties": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        }
+                      },
+                      "labels": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string",
+                          "enum": [
+                            "eyebrow",
+                            "primary",
+                            "secondary",
+                            "menu",
+                            "signIn",
+                            "signUp",
+                            "account",
+                            "signOut",
+                            "destinations",
+                            "routes",
+                            "places",
+                            "events",
+                            "library",
+                            "explore",
+                            "placesTitle",
+                            "eventsTitle",
+                            "libraryTitle",
+                            "contact",
+                            "status",
+                            "forgot",
+                            "reset",
+                            "verify",
+                            "signInTitle",
+                            "signUpTitle"
+                          ]
+                        },
+                        "additionalProperties": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 80
+                        }
+                      },
+                      "copy": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string",
+                          "enum": [
+                            "places",
+                            "events",
+                            "library",
+                            "footer",
+                            "signUp",
+                            "destinationsIntro",
+                            "routesIntro",
+                            "placesIntro",
+                            "eventsIntro",
+                            "libraryIntro"
+                          ]
+                        },
+                        "additionalProperties": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 360
+                        }
+                      },
+                      "links": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string",
+                          "enum": ["primary", "secondary", "places", "events", "library"]
+                        },
+                        "additionalProperties": {
+                          "type": "string",
+                          "enum": ["destinations", "routes", "places", "events", "library"]
+                        }
+                      },
+                      "hidden": {
+                        "maxItems": 12,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "status",
+                            "contact",
+                            "shortcuts",
+                            "primary",
+                            "secondary",
+                            "banner",
+                            "accountImage",
+                            "footer",
+                            "blocks",
+                            "placesCard",
+                            "eventsCard",
+                            "libraryCard"
+                          ]
+                        }
+                      },
+                      "navigation": {
+                        "maxItems": 5,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": ["destinations", "routes", "places", "events", "library"]
+                        }
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "appearance": {
+                    "type": "object",
+                    "properties": {
+                      "primary": {
+                        "type": "string",
+                        "pattern": "^#[0-9a-fA-F]{6}$"
+                      },
+                      "secondary": {
+                        "type": "string",
+                        "pattern": "^#[0-9a-fA-F]{6}$"
+                      },
+                      "navigation": {
+                        "type": "string",
+                        "pattern": "^#[0-9a-fA-F]{6}$"
+                      },
+                      "footer": {
+                        "type": "string",
+                        "pattern": "^#[0-9a-fA-F]{6}$"
+                      },
+                      "hero": {
+                        "type": "string",
+                        "pattern": "^#[0-9a-fA-F]{6}$"
+                      },
+                      "button": {
+                        "type": "string",
+                        "pattern": "^#[0-9a-fA-F]{6}$"
+                      },
+                      "alternate": {
+                        "type": "string",
+                        "pattern": "^#[0-9a-fA-F]{6}$"
+                      },
+                      "background": {
+                        "type": "string",
+                        "pattern": "^#[0-9a-fA-F]{6}$"
+                      },
+                      "surface": {
+                        "type": "string",
+                        "pattern": "^#[0-9a-fA-F]{6}$"
+                      },
+                      "field": {
+                        "type": "string",
+                        "pattern": "^#[0-9a-fA-F]{6}$"
+                      },
+                      "focus": {
+                        "type": "string",
+                        "pattern": "^#[0-9a-fA-F]{6}$"
+                      },
+                      "text": {
+                        "type": "string",
+                        "pattern": "^#[0-9a-fA-F]{6}$"
+                      }
+                    },
+                    "required": ["primary", "secondary", "navigation", "footer"],
+                    "additionalProperties": false
+                  },
                   "name": {
                     "type": "string",
                     "minLength": 1,
@@ -5483,6 +5668,11 @@
                   },
                   "approval": {
                     "type": "boolean"
+                  },
+                  "routeId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                   }
                 },
                 "required": ["name", "description", "meeting", "starts", "capacity", "private", "approval"],
@@ -5560,6 +5750,86 @@
                       "items": {
                         "$ref": "#/components/schemas/RideEvent"
                       }
+                    }
+                  },
+                  "required": ["data"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Not allowed"
+          }
+        }
+      }
+    },
+    "/api/v1/me/events/{id}/route": {
+      "put": {
+        "summary": "Change or remove the route attached to an event",
+        "tags": ["Events"],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "required": true
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "routeId": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": ["routeId"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        }
+                      },
+                      "required": ["id"],
+                      "additionalProperties": false
                     }
                   },
                   "required": ["data"],
@@ -8670,6 +8940,72 @@
         }
       }
     },
+    "/api/v1/me/inbox-preferences": {
+      "get": {
+        "summary": "Read inbox delivery preferences",
+        "tags": ["Notifications"],
+        "responses": {
+          "200": {
+            "description": "In-app review outcomes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/InboxPreferences"
+                    }
+                  },
+                  "required": ["data"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in"
+          }
+        }
+      },
+      "put": {
+        "summary": "Choose which future flag outcomes reach your inbox",
+        "tags": ["Notifications"],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InboxPreferences"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "In-app review outcomes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/InboxPreferences"
+                    }
+                  },
+                  "required": ["data"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Not signed in"
+          }
+        }
+      }
+    },
     "/api/v1/me/road-reports/{id}/photos": {
       "post": {
         "summary": "Attach a processed photo to your private draft",
@@ -9109,6 +9445,14 @@
         "parameters": [
           {
             "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string",
+              "maxLength": 120
+            }
+          },
+          {
+            "in": "query",
             "name": "destination",
             "schema": {
               "type": "string",
@@ -9429,6 +9773,14 @@
         "summary": "Filter routes",
         "tags": ["Routes"],
         "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string",
+              "maxLength": 120
+            }
+          },
           {
             "in": "query",
             "name": "destination",
@@ -11299,6 +11651,19 @@
   },
   "components": {
     "schemas": {
+      "InboxPreferences": {
+        "type": "object",
+        "properties": {
+          "roadFlags": {
+            "type": "boolean"
+          },
+          "serviceFlags": {
+            "type": "boolean"
+          }
+        },
+        "required": ["roadFlags", "serviceFlags"],
+        "additionalProperties": false
+      },
       "RankingRules": {
         "type": "object",
         "properties": {
@@ -12280,6 +12645,191 @@
           "data": {
             "type": "object",
             "properties": {
+              "front": {
+                "type": "object",
+                "properties": {
+                  "images": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "enum": [
+                        "logo",
+                        "banner",
+                        "account",
+                        "places",
+                        "events",
+                        "library",
+                        "destinationsCover",
+                        "routesCover",
+                        "placesCover",
+                        "eventsCover",
+                        "libraryCover"
+                      ]
+                    },
+                    "additionalProperties": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    }
+                  },
+                  "labels": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "enum": [
+                        "eyebrow",
+                        "primary",
+                        "secondary",
+                        "menu",
+                        "signIn",
+                        "signUp",
+                        "account",
+                        "signOut",
+                        "destinations",
+                        "routes",
+                        "places",
+                        "events",
+                        "library",
+                        "explore",
+                        "placesTitle",
+                        "eventsTitle",
+                        "libraryTitle",
+                        "contact",
+                        "status",
+                        "forgot",
+                        "reset",
+                        "verify",
+                        "signInTitle",
+                        "signUpTitle"
+                      ]
+                    },
+                    "additionalProperties": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 80
+                    }
+                  },
+                  "copy": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "enum": [
+                        "places",
+                        "events",
+                        "library",
+                        "footer",
+                        "signUp",
+                        "destinationsIntro",
+                        "routesIntro",
+                        "placesIntro",
+                        "eventsIntro",
+                        "libraryIntro"
+                      ]
+                    },
+                    "additionalProperties": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 360
+                    }
+                  },
+                  "links": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "enum": ["primary", "secondary", "places", "events", "library"]
+                    },
+                    "additionalProperties": {
+                      "type": "string",
+                      "enum": ["destinations", "routes", "places", "events", "library"]
+                    }
+                  },
+                  "hidden": {
+                    "maxItems": 12,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "status",
+                        "contact",
+                        "shortcuts",
+                        "primary",
+                        "secondary",
+                        "banner",
+                        "accountImage",
+                        "footer",
+                        "blocks",
+                        "placesCard",
+                        "eventsCard",
+                        "libraryCard"
+                      ]
+                    }
+                  },
+                  "navigation": {
+                    "maxItems": 5,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": ["destinations", "routes", "places", "events", "library"]
+                    }
+                  }
+                },
+                "additionalProperties": false
+              },
+              "appearance": {
+                "type": "object",
+                "properties": {
+                  "primary": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}$"
+                  },
+                  "secondary": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}$"
+                  },
+                  "navigation": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}$"
+                  },
+                  "footer": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}$"
+                  },
+                  "hero": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}$"
+                  },
+                  "button": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}$"
+                  },
+                  "alternate": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}$"
+                  },
+                  "background": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}$"
+                  },
+                  "surface": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}$"
+                  },
+                  "field": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}$"
+                  },
+                  "focus": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}$"
+                  },
+                  "text": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}$"
+                  }
+                },
+                "required": ["primary", "secondary", "navigation", "footer"],
+                "additionalProperties": false
+              },
               "name": {
                 "type": "string",
                 "minLength": 1,
@@ -12358,6 +12908,27 @@
                 "type": "string",
                 "enum": ["day-month-year", "year-month-day"]
               },
+              "frontMedia": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "alt": {
+                      "type": "string"
+                    },
+                    "credit": {
+                      "type": ["string", "null"]
+                    }
+                  },
+                  "required": ["id", "alt", "credit"],
+                  "additionalProperties": false
+                }
+              },
               "maintenance": {
                 "type": "boolean"
               },
@@ -12433,6 +13004,191 @@
           "data": {
             "type": "object",
             "properties": {
+              "front": {
+                "type": "object",
+                "properties": {
+                  "images": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "enum": [
+                        "logo",
+                        "banner",
+                        "account",
+                        "places",
+                        "events",
+                        "library",
+                        "destinationsCover",
+                        "routesCover",
+                        "placesCover",
+                        "eventsCover",
+                        "libraryCover"
+                      ]
+                    },
+                    "additionalProperties": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    }
+                  },
+                  "labels": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "enum": [
+                        "eyebrow",
+                        "primary",
+                        "secondary",
+                        "menu",
+                        "signIn",
+                        "signUp",
+                        "account",
+                        "signOut",
+                        "destinations",
+                        "routes",
+                        "places",
+                        "events",
+                        "library",
+                        "explore",
+                        "placesTitle",
+                        "eventsTitle",
+                        "libraryTitle",
+                        "contact",
+                        "status",
+                        "forgot",
+                        "reset",
+                        "verify",
+                        "signInTitle",
+                        "signUpTitle"
+                      ]
+                    },
+                    "additionalProperties": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 80
+                    }
+                  },
+                  "copy": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "enum": [
+                        "places",
+                        "events",
+                        "library",
+                        "footer",
+                        "signUp",
+                        "destinationsIntro",
+                        "routesIntro",
+                        "placesIntro",
+                        "eventsIntro",
+                        "libraryIntro"
+                      ]
+                    },
+                    "additionalProperties": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 360
+                    }
+                  },
+                  "links": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "enum": ["primary", "secondary", "places", "events", "library"]
+                    },
+                    "additionalProperties": {
+                      "type": "string",
+                      "enum": ["destinations", "routes", "places", "events", "library"]
+                    }
+                  },
+                  "hidden": {
+                    "maxItems": 12,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "status",
+                        "contact",
+                        "shortcuts",
+                        "primary",
+                        "secondary",
+                        "banner",
+                        "accountImage",
+                        "footer",
+                        "blocks",
+                        "placesCard",
+                        "eventsCard",
+                        "libraryCard"
+                      ]
+                    }
+                  },
+                  "navigation": {
+                    "maxItems": 5,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": ["destinations", "routes", "places", "events", "library"]
+                    }
+                  }
+                },
+                "additionalProperties": false
+              },
+              "appearance": {
+                "type": "object",
+                "properties": {
+                  "primary": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}$"
+                  },
+                  "secondary": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}$"
+                  },
+                  "navigation": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}$"
+                  },
+                  "footer": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}$"
+                  },
+                  "hero": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}$"
+                  },
+                  "button": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}$"
+                  },
+                  "alternate": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}$"
+                  },
+                  "background": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}$"
+                  },
+                  "surface": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}$"
+                  },
+                  "field": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}$"
+                  },
+                  "focus": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}$"
+                  },
+                  "text": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}$"
+                  }
+                },
+                "required": ["primary", "secondary", "navigation", "footer"],
+                "additionalProperties": false
+              },
               "name": {
                 "type": "string",
                 "minLength": 1,
@@ -12771,6 +13527,26 @@
           "approval": {
             "type": "boolean"
           },
+          "route": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "slug": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": ["slug", "name"],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "id": {
             "type": "string",
             "format": "uuid",
@@ -12818,6 +13594,7 @@
           "capacity",
           "private",
           "approval",
+          "route",
           "id",
           "status",
           "announcement",

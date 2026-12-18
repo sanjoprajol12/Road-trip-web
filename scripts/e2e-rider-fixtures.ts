@@ -43,6 +43,14 @@ const run = randomToken()
 const CONFIRMED = [
   'header',
   'existing',
+  'ridepack',
+  'experience',
+  'draft',
+  'journey',
+  'observation',
+  'serviceflag',
+  'inboxprefs',
+
   'signin',
   'next',
   'reset',

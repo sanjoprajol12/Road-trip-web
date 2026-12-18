@@ -10,6 +10,7 @@ import { trips, members } from '../trips/trips.table.js';
 import {
   serviceNotes,
   serviceFlags,
+  inboxPreferences,
   reportPhotos,
   ridePreferences,
   flags,
@@ -161,6 +162,7 @@ export function registerPrivacy(api: ApiRegistry, ctx: AppContext) {
         observations,
         serviceObservations,
         submittedServiceFlags,
+        notificationPreferences,
         submittedFlags,
         routePreferences,
         ridePhotos,
@@ -193,6 +195,10 @@ export function registerPrivacy(api: ApiRegistry, ctx: AppContext) {
           })
           .from(serviceFlags)
           .where(eq(serviceFlags.riderId, id)),
+        db
+          .select({ roadFlags: inboxPreferences.roadFlags, serviceFlags: inboxPreferences.serviceFlags })
+          .from(inboxPreferences)
+          .where(eq(inboxPreferences.userId, id)),
         db
           .select({
             reportId: flags.reportId,
@@ -257,6 +263,7 @@ export function registerPrivacy(api: ApiRegistry, ctx: AppContext) {
           observations,
           serviceObservations,
           submittedServiceFlags,
+          notificationPreferences,
           submittedFlags,
           routePreferences,
           ridePhotos,

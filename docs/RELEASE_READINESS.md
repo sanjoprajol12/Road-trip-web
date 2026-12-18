@@ -11,10 +11,10 @@ Owners below describe responsibilities for follow-up. PASS refers to the specifi
 | Area | Status | Severity | Evidence and next action | Owner |
 |---|---|---|---|---|
 | A Tests and CI | PASS locally | Medium | 216 backend, 145 frontend and 151 admin tests passed with build, types and lint. Verify the three CI runs against the exact release revisions. | Engineering |
-| B Database recovery | PASS for synthetic recovery | High | PostgreSQL 18 restored 19 migration records, 53 public and queue tables, two built-in roles, a tagged route, and application access. Rehearse encrypted media, keys and realistic volume with time and data loss targets. | Operations |
+| B Database recovery | PASS for synthetic recovery | High | PostgreSQL 18 restored 20 migration records, 54 public and queue tables, two built-in roles, a tagged route, and application access. Rehearse encrypted media, keys and realistic volume with time and data loss targets. | Operations |
 | C Monitoring | BLOCKED | High | The local probe and timer templates passed checks. Connect an approved alert destination and test escalation. | Operations |
 | D Deployment | NOT TESTED | High | The systemd templates passed static verification only. Rehearse the sequence below in staging. | Operations |
-| E Accessibility | BLOCKED for complete coverage | Medium | Selected staff and rider checks include axe and viewport assertions. Chromium, mobile emulation and Firefox passed. WebKit host libraries, physical devices and keyboard audits remain. | QA |
+| E Accessibility | BLOCKED for complete coverage | Medium | Local accessibility checks covered 60 rider and 15 staff browser cases including selected axe, viewport and keyboard checks. Chromium, mobile emulation and Firefox passed. WebKit host libraries, physical devices and keyboard audits remain. | QA |
 | F Supply chain | PASS for runtime advisory audit | Medium | npm audit --omit=dev reported zero vulnerabilities in each repository. Check dev tools, licenses and lockfile changes before release. | Engineering |
 | G Performance | NOT TESTED under load | High | Main JS gzip sizes were 121.21 kB rider and 131.17 kB staff in the initial review. These exclude additional chunks. Measure full first load, API p95, recommendation sorting over the catalogue and correlated report queries including cross-route visibility at realistic volume. | Engineering |
 | H Handover | PASS locally | Low | Handoff, roadmap, session evidence and this runbook updated. Record operational contacts before launch. | Engineering |

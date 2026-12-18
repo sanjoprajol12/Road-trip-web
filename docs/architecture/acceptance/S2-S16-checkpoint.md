@@ -9,10 +9,10 @@ PASS applies to the specific checks below. No stage has received owner acceptanc
 | S3 | PASS for independent reviews, private evidence and racing decisions. | Broader claim lifecycle browser tests. Identity checks require a policy decision. |
 | S4 | PASS for publishing a sourced destination, discovery and detail via admin/e2e/destinations.spec.ts. | Gallery, complete geography and map provider. |
 | S5 | PASS for a route with recorded geometry and services in the API. | Editing and retiring linked records, broader track import testing. |
-| S6–S7 | PASS for road reports, inbox isolation and dated service observation review. | Flags on other content, sanctions and delivery preferences. |
+| S6–S7 | PASS for road reports, inbox isolation and dated service observation review. | Flags on other content, sanctions and additional delivery channels. |
 | S8, MRN-17 | PASS for moderated suggestions and private saves. frontend/src/features/roads/Compare.test.tsx covers replacement at the three-item limit and missing or attributed values. Six frontend/e2e/compare.spec.ts checks passed with controlled responses. | Live-data comparison, elevation and comparable numeric cost data, place details and detours. |
 | S9 | PASS for invitation consent, roles, version conflicts and private notes. | Linked stops and overnight flags implemented. MRN-20 fuel estimates and remaining budget implemented. Expense categories and checkpoint fuel gaps implemented. Exact detour distances and route refresh UX remain open. |
-| S10 | PASS for concurrent joins, capacity, waitlist promotion and organizer status. | Linked routes, invitations and event reports. |
+| S10 | PASS for concurrent joins, capacity, waitlist promotion and organizer status. | Published route selection and visibility verified locally. Event reports and broader organizer browser coverage remain open. |
 | S11–S12 | PASS for independent safety review, edit invalidation, draft protection and restricted contact inbox. | Reviewed real content, checklist reuse, navigation, SEO, revisions and editorial previews. |
 | S13 | PASS for private contacts, export and deletion request withdrawal. | Retention rules and destructive processing require approved policy. |
 | S15 | PASS for encrypted offline plan reload, incorrect password rejection, unlock and lock via frontend/e2e/trips.spec.ts. | Recorded tracks and checkpoint services included. Additional device coverage and standalone saved places remain open. |
@@ -33,6 +33,8 @@ PASS applies to the specific checks below. No stage has received owner acceptanc
 - C3 also supports standalone service observations. Staff decisions require independent review and a current revision. Public data contains the observation ID, date and note. Rider IDs, review counts and reasons are private. Removal of the service ends public display.
 - C17 includes dangerous and misleading flags on published services and road reports. Every open service flag enters the queue. A danger flag or three open flags gives priority. An independent moderator can keep the note published, request correction or reject it. Decisions close open flags and notify the author and reporters. A correction hides the note pending review. A reporter may raise a new concern after resolution.
 - MRN-34 includes pending and flagged service observations, current and prior seven-day intake and the total number of published experiences. No external analytics service is used.
+
+- X10 supports separate rider choices for future road and service flag outcomes. Other notices and email remain unchanged.
 
 ## Release checks
 

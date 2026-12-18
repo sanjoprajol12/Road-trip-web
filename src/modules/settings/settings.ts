@@ -15,7 +15,120 @@ function isTimeZone(value: string) {
 
 const optionalText = (length: number) => z.string().trim().min(1).max(length).nullable();
 
+const color = z.string().regex(/^#[0-9a-fA-F]{6}$/);
+
+const page = z.enum(['destinations', 'routes', 'places', 'events', 'library']);
+const front = z.strictObject({
+  images: z
+    .partialRecord(
+      z.enum([
+        'logo',
+        'banner',
+        'account',
+        'places',
+        'events',
+        'library',
+        'destinationsCover',
+        'routesCover',
+        'placesCover',
+        'eventsCover',
+        'libraryCover',
+      ]),
+      z.uuid(),
+    )
+    .optional(),
+  labels: z
+    .partialRecord(
+      z.enum([
+        'eyebrow',
+        'primary',
+        'secondary',
+        'menu',
+        'signIn',
+        'signUp',
+        'account',
+        'signOut',
+        'destinations',
+        'routes',
+        'places',
+        'events',
+        'library',
+        'explore',
+        'placesTitle',
+        'eventsTitle',
+        'libraryTitle',
+        'contact',
+        'status',
+        'forgot',
+        'reset',
+        'verify',
+        'signInTitle',
+        'signUpTitle',
+      ]),
+      z.string().trim().min(1).max(80),
+    )
+    .optional(),
+  copy: z
+    .partialRecord(
+      z.enum([
+        'places',
+        'events',
+        'library',
+        'footer',
+        'signUp',
+        'destinationsIntro',
+        'routesIntro',
+        'placesIntro',
+        'eventsIntro',
+        'libraryIntro',
+      ]),
+      z.string().trim().min(1).max(360),
+    )
+    .optional(),
+  links: z.partialRecord(z.enum(['primary', 'secondary', 'places', 'events', 'library']), page).optional(),
+  hidden: z
+    .array(
+      z.enum([
+        'status',
+        'contact',
+        'shortcuts',
+        'primary',
+        'secondary',
+        'banner',
+        'accountImage',
+        'footer',
+        'blocks',
+        'placesCard',
+        'eventsCard',
+        'libraryCard',
+      ]),
+    )
+    .max(12)
+    .optional(),
+  navigation: z
+    .array(page)
+    .max(5)
+    .refine((v) => new Set(v).size === v.length)
+    .optional(),
+});
 export const generalSettings = z.strictObject({
+  front: front.optional(),
+  appearance: z
+    .strictObject({
+      primary: color,
+      secondary: color,
+      navigation: color,
+      footer: color,
+      hero: color.optional(),
+      button: color.optional(),
+      alternate: color.optional(),
+      background: color.optional(),
+      surface: color.optional(),
+      field: color.optional(),
+      focus: color.optional(),
+      text: color.optional(),
+    })
+    .optional(),
   name: z.string().trim().min(1).max(80),
   tagline: optionalText(160),
   description: optionalText(1000),

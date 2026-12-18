@@ -134,6 +134,20 @@
       "when": 1797570503972,
       "tag": "0018_service_flags",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797593904970,
+      "tag": "0019_inbox_preferences",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1797598170706,
+      "tag": "0020_event_routes",
+      "breakpoints": true
     }
   ]
 }

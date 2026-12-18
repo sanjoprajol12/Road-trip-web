@@ -10,6 +10,17 @@ import { notices } from '../community/community.table.js';
 import { claims } from '../verification/claims.table.js';
 import { events as e, participants as p } from './events.table.js';
 
+import { roads } from '../roads/roads.table.js';
+
+// Match the public route directory, including visibility of every segment endpoint.
+const visibleRoute = and(
+  eq(roads.published, true),
+  sql`(select bool_and(origin.published and destination.published)
+     from route_segments as segment
+     join destinations as origin on origin.id = segment.origin
+     join destinations as destination on destination.id = segment.end
+     where segment.route_id = ${roads.id})`,
+);
 const params = z.object({ id: z.uuid() });
 const form = z.strictObject({
   name: z.string().trim().min(3).max(120),
@@ -19,6 +30,7 @@ const form = z.strictObject({
   capacity: z.number().int().min(1).max(500),
   private: z.boolean(),
   approval: z.boolean(),
+  routeId: z.uuid().optional(),
 });
 const participant = z.enum([
   'invited',
@@ -32,7 +44,8 @@ const participant = z.enum([
 ]);
 const event = z
   .object({
-    ...form.shape,
+    ...form.omit({ routeId: true }).shape,
+    route: z.object({ slug: z.string(), name: z.string() }).nullable(),
     id: z.uuid(),
     status: z.enum(['draft', 'published', 'postponed', 'completed', 'cancelled']),
     announcement: z.string().nullable(),
@@ -60,6 +73,14 @@ async function locked(db: Db, id: string) {
   const [row] = await db.select().from(e).where(eq(e.id, id)).for('update');
   if (!row) throw new NotFoundError();
   return row;
+}
+async function requireVisibleRoute(db: Db, routeId: string) {
+  const [route] = await db
+    .select({ id: roads.id })
+    .from(roads)
+    .where(and(eq(roads.id, routeId), visibleRoute))
+    .for('share');
+  if (!route) throw new NotFoundError();
 }
 async function capacity(db: Db, row: typeof e.$inferSelect) {
   const [n] = await db
@@ -104,9 +125,11 @@ export function registerEvents(api: ApiRegistry, ctx: AppContext) {
           .select({
             event: e,
             joined: p.status,
+            route: { slug: roads.slug, name: roads.name },
             total: sql<number>`(select count(*)::integer from event_participants t where t.event_id=${e.id} and t.status in ('approved','attended','absent'))`,
           })
           .from(e)
+          .leftJoin(roads, and(eq(roads.id, e.routeId), visibleRoute))
           .leftJoin(p, and(eq(p.eventId, e.id), id ? eq(p.userId, id) : sql`false`))
           .where(
             mode === 'public'
@@ -129,6 +152,7 @@ export function registerEvents(api: ApiRegistry, ctx: AppContext) {
           data: rows.map((r) =>
             event.parse({
               ...r.event,
+              route: r.route,
               starts: r.event.starts.toISOString(),
               joined: r.joined,
               host: r.event.hostId === id,
@@ -151,11 +175,36 @@ export function registerEvents(api: ApiRegistry, ctx: AppContext) {
         const hostId = req.auth!.accountId;
         await organizer(tx, hostId);
         if (Date.parse(body.starts) <= Date.now()) throw conflict();
+        if (body.routeId) await requireVisibleRoute(tx, body.routeId);
         const [row] = await tx
           .insert(e)
           .values({ ...body, starts: new Date(body.starts), hostId })
           .returning({ id: e.id });
         return { data: row! };
+      }),
+  });
+  api.route({
+    ...write,
+    method: 'put',
+    path: mine + '/:id/route',
+    params,
+    body: z.strictObject({ routeId: z.uuid().nullable() }),
+    summary: 'Change or remove the route attached to an event',
+    response: ok,
+    handler: async ({ req, body, params }) =>
+      db.transaction(async (tx) => {
+        const row = await locked(tx, params.id);
+        if (row.hostId !== req.auth!.accountId) throw new NotFoundError();
+        await organizer(tx, row.hostId);
+        if (row.starts.getTime() <= Date.now() || !['draft', 'published', 'postponed'].includes(row.status)) {
+          throw conflict();
+        }
+        if (body.routeId) await requireVisibleRoute(tx, body.routeId);
+        if (row.routeId !== body.routeId) {
+          await tx.update(e).set({ routeId: body.routeId }).where(eq(e.id, row.id));
+          if (row.status !== 'draft') await notify(tx, row.id, 'route-changed');
+        }
+        return { data: params };
       }),
   });
   api.route({

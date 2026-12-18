@@ -123,3 +123,9 @@ export const serviceFlags = pgTable(
     index('service_flags_owner').on(t.riderId, t.createdAt),
   ],
 );
+
+export const inboxPreferences = pgTable('inbox_preferences', {
+  userId: owner().primaryKey(),
+  roadFlags: boolean().notNull().default(true),
+  serviceFlags: boolean().notNull().default(true),
+});

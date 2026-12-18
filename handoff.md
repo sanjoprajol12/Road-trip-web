@@ -2,6 +2,146 @@
 
 Last updated 2026-12-18
 
+## Session 49 · 18 December 2026
+
+**Goal** Add Light and Dark choices to both signed-in profile menus.
+
+**Current state** Theme selection applies to app surfaces and restores from browser storage on startup. Preference is stored separately by each app origin.
+
+**Active files** Profile menus, AccountAppearance, color-mode startup modules, controls styles and theme tests in both web apps.
+
+**Changes made** Added an account identity row, compact appearance controls and clearer separation around sign-out. Staff see their own email and staff role label. Rider email stays on the account page.
+
+**Failed attempts** Adjusted the staff browser focus assertion and made profile trigger colors switch without a transition after an intermittent contrast finding.
+
+**Next steps** Verify full dark appearance coverage across remaining screens and physical devices.
+
+## Session 48 · 18 December 2026
+
+**Goal** Let organizers change event routes and remove generated design previews from the repository.
+
+**Current state** The event route editor passed rider form tests. The generated preview directories and accompanying design galleries were moved out of the workspace.
+
+**Active files** Event routes, rider event forms and inbox labels, API clients, and screenshot ignore rules.
+
+**Changes made** Approved hosts can change or clear the route for an upcoming event. Published and postponed events notify participants through the inbox when their route changes.
+
+**Failed attempts** One unrelated geometry test hit the default timeout during the API suite. Retried the suite with a longer test timeout.
+
+**Next steps** Build post-ride event reports and continue production preparation. Keep SMTP deferred.
+
+## Session 47 · 18 December 2026
+
+**Goal** Link published routes to ride events.
+
+**Current state** Migration 0020 applied locally. 216 backend tests passed. The rider form passed a dedicated test.
+
+**Active files** Event schema and routes, road query, migration 0020, API contracts and rider and staff event pages.
+
+**Changes made** Organizers can choose a published route for a new event. The link disappears when the route or its checkpoints are hidden.
+
+**Failed attempts** None in the event workflow.
+
+**Next steps** Add event reports and support changing the route on an existing event. SMTP remains deferred.
+
+## Session 46 · 18 December 2026
+
+**Goal** Add public page metadata and connect the homepage share image to its published banner.
+
+**Current state** The production frontend build and homepage metadata test pass locally.
+
+**Active files** Rider PageMetadata, MaintenanceGate, SiteTheme, homepage, directory and detail page modules.
+
+**Changes made** Added page titles, descriptions where available, canonical paths, Open Graph metadata and browser-rendered noindex directives. The homepage uses the approved banner when one is published and visible.
+
+**Failed attempts** The first edit script stopped at a differently formatted route link. Applied that change separately and verified the completed build.
+
+**Next steps** Serve metadata in the initial HTML for crawlers that skip JavaScript. Verify canonical URLs and share cards on the deployed rider domain.
+
+## Session 45 · 18 December 2026
+
+**Goal** Allow staff to edit public content and replace fixed artwork through the existing settings and media library.
+
+**Current state** Running local API exposes the new schema. Both development proxies returned site settings. Passed 94 API cases, 150 rider and 155 staff tests, 33 rider browser checks and six staff checks including three cross-site publishing journeys. No production deployment or changes to saved development settings.
+
+**Active files** General settings schema and routes, media usage checks, generated clients, WebsiteEditor, GeneralSettingsForm, site brand and theme, SiteLayout, FrontImage, homepage, directory and account pages, settings and website tests.
+
+**Changes made** Added optional public content settings, approved image references with alt text and protected deletion, logo and browser icon, navigation order and visibility, internal button and card targets, directory covers and introductions, account artwork and headings, footer and section controls. General, appearance and website forms save separately.
+
+**Failed attempts** The production-mode E2E process intentionally refused local uploads. Ran a dedicated local test process with NODE_ENV=test against the same isolated database. E2E_WEBSITE=1 requires both previews and serial workers. Tests restored prior settings and removed temporary media. The production guard remains unchanged.
+
+**Next steps** Integrate approved production media storage. Physical device and WebKit review remain open. Functional controls, validation text and live status responses are application controlled.
+
+## Session 44 · 18 December 2026
+
+**Goal** Expand dynamic colors for both web applications.
+
+**Current state** Existing palettes work without migration. No live settings or deployment changes.
+
+**Active files** Settings schema, API contracts, theme modules, controls styles, AppearanceEditor, staff overview and settings browser test.
+
+**Changes made** Added eight optional color overrides to the four shared colors. Automatic colors remain linked to the palette until overridden. Staff dashboard and rider home use a separate banner color. Added restoration and palette tests.
+
+**Failed attempts** The existing dashboard Fast Refresh lint warning was resolved by separating MetricValue.
+
+**Next steps** Review WebKit and physical devices. Offline documents and email colors remain independent.
+
+## Session 43 · 18 December 2026
+
+**Goal** Give site appearance its own settings section.
+
+**Current state** Available at Settings → Site appearance with general settings permission. Local changes only.
+
+**Active files** GeneralSettingsForm, settings API client, staff translations, SettingsPage tests and settings browser spec.
+
+**Changes made** Separate save actions and drafts. Read existing settings before each write to preserve the other section. Restore defaults requires an explicit save.
+
+**Failed attempts** None in this section.
+
+**Next steps** Consider version checks for simultaneous edits by multiple staff. Review physical devices and WebKit.
+
+## Session 42 · 18 December 2026
+
+**Goal** Manage shared rider and staff colors in General settings.
+
+**Current state** The optional appearance object lives in existing general settings. No migration, deployment or production changes.
+
+**Active files** Backend settings schema, OpenAPI and generated clients, both SiteTheme and theme modules, layout and button styles, GeneralSettingsForm, AppearanceEditor, settings browser and API tests.
+
+**Changes made** Four color inputs, live preview, restore defaults, readability adjustment and themed navigation, surfaces, actions and footers. The staff portal refreshes its site query on save. Both apps poll active pages every minute. The sample colors were supplied only to a signed-out local browser. The isolated browser tests restored prior colors.
+
+**Failed attempts** The sandbox denied the tsx socket during API generation. Retried with local access. Corrected an invalid shell terminator in the screenshot command. Admin lint reports a Fast Refresh warning for OverviewPage.
+
+**Next steps** Review physical devices and WebKit. The online theme excludes transactional email, offline documents and illustration artwork.
+
+## Session 41 · 18 December 2026
+
+**Goal** Refresh the interface throughout the rider and staff apps, including form controls and buttons.
+
+**Current state** Local browser checks passed across Chromium, mobile emulation and Firefox for 60 rider and 15 staff cases. No deployment.
+
+**Active files** Shared styles and Field components in both apps, SiteLayout, staff layouts and dashboard, offline reader, account mail templates, browser tests and rider fixtures.
+
+**Changes made** Navy, teal and gold palette, larger controls, focus and error styling, password visibility, responsive navigation and consistent surfaces. The public gallery uses default site settings.
+
+**Failed attempts** Used existing Vite servers after duplicate startup failed. Retried restricted local tests with approved access. Split reused rider fixtures after login throttling. Moved menu click handling onto links after lint flagged the header.
+
+**Next steps** Review WebKit and physical devices, audit keyboard use across remaining screens and continue the existing release checklist.
+
+## Session 40 · 18 December 2026
+
+**Goal** Improve public layouts and add rider choices for inbox delivery.
+
+**Current state** Migration 0019 applied to local development and browser test databases. Synthetic restore passed. 216 API, 145 rider and 151 staff tests passed plus 36 rider and 12 staff browser checks.
+
+**Active files** SiteLayout, HomePage, rider authentication pages, routes and destination directories, AccountPage, InboxPreferences, staff PublicLayout, community inbox preferences and review notices.
+
+**Changes made** Original mountain-road illustration, responsive action links, discovery cards, account navigation and two independent opt-outs for future in-app flag decisions. The default keeps both enabled. Account exports include saved choices.
+
+**Failed attempts** Restored the configured name in the hero after a component check. Removed shortcut labels that hid visible descriptions from assistive technology. The final browser checks passed. Used the running Vite preview for captures after a duplicate preview process was refused.
+
+**Next steps** Resolve contribution suspensions and appeals under Q-08. Assess other delivery channels and staging performance. No production changes.
+
 ## Session 39 · 18 December 2026
 
 **Goal** Allow flagging of misleading or dangerous service observations after publication.
