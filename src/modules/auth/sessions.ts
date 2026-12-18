@@ -192,6 +192,7 @@ export function sessionMiddleware(ctx: AppContext): RequestHandler {
         kind: 'rider',
         userId: row.s.userId,
         emailVerified: row.u.emailVerifiedAt !== null,
+        emailCheckWaived: ctx.riderEmailVerification === 'local-demo',
         active: row.u.status === 'active',
       };
       req.auth = authOf(

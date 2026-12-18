@@ -26,7 +26,13 @@ const schema = z.object({
   // Check new passwords against the Pwned Passwords k-anonymity range API (only a 5-character hash prefix
   // leaves the server). Off in tests; the owner approved it on 2026-11-29 (Q-27).
   BREACHED_PASSWORD_CHECK: bool.default(false),
+  // `required` (default): riders confirm their email before changing anything. `local-demo`: a college
+  // demonstration on one machine while SMTP is unavailable; email ownership is still never recorded as
+  // verified. Refused in production and on any non-loopback web app URL (see loadEnv).
+  RIDER_EMAIL_VERIFICATION_MODE: z.enum(['required', 'local-demo']).default('required'),
 });
+
+const LOOPBACK = ['localhost', '127.0.0.1', '[::1]'];
 
 export type Env = z.infer<typeof schema>;
 
@@ -46,6 +52,13 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
       !['localhost', '127.0.0.1'].includes(u.hostname)
     )
       throw new Error(`Invalid environment configuration:\n  ${url}: production web app URLs must use https`);
+  }
+  if (env.RIDER_EMAIL_VERIFICATION_MODE === 'local-demo') {
+    const local = [env.APP_URL, env.ADMIN_URL].every((url) => LOOPBACK.includes(new URL(url).hostname));
+    if (env.NODE_ENV === 'production' || !local)
+      throw new Error(
+        'Invalid environment configuration:\n  RIDER_EMAIL_VERIFICATION_MODE: local-demo is only allowed outside production, with localhost web app URLs',
+      );
   }
   return env;
 }

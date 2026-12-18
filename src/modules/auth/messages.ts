@@ -6,36 +6,60 @@
 export type Locale = 'en' | 'ne';
 export const LOCALES: readonly Locale[] = ['en', 'ne'];
 
-interface Mail {
-  subject: string;
-  text: string;
-}
+import { emailLayout } from './email-layout.js';
+type Mail = ReturnType<typeof emailLayout>;
 
 const en = {
-  verifyEmail: (link: string): Mail => ({
-    subject: 'Confirm your email address',
-    text: `Welcome to My Ride Nepal.\n\nConfirm your email address within 24 hours:\n${link}\n\nIf you did not create an account, ignore this email.`,
-  }),
-  alreadyRegistered: (link: string): Mail => ({
-    subject: 'Someone tried to register with your email address',
-    text: `Someone tried to create a My Ride Nepal account with this email address, which already has one.\n\nIf it was you, sign in instead. If you forgot your password, reset it here:\n${link}\n\nIf it was not you, you can ignore this email.`,
-  }),
-  passwordReset: (link: string): Mail => ({
-    subject: 'Reset your password',
-    text: `Use this link within 30 minutes to choose a new password. It works once.\n${link}\n\nIf you did not ask for this, ignore this email; your password stays the same.`,
-  }),
-  passwordChanged: (): Mail => ({
-    subject: 'Your password was changed',
-    text: 'The password of your My Ride Nepal account was just changed, and every device was signed out.\n\nIf you did not do this, reset your password now and contact us.',
-  }),
-  staffInvitation: (inviter: string, link: string): Mail => ({
-    subject: 'You have been invited to the My Ride Nepal staff portal',
-    text: `${inviter} invited you to the My Ride Nepal staff portal.\n\nAccept within 72 hours, choose your password, and set up an authenticator app straight away on the same screen:\n${link}`,
-  }),
-  staffEnrolment: (link: string): Mail => ({
-    subject: 'Set up two-step verification for the staff portal',
-    text: `An administrator reset two-step verification on your My Ride Nepal staff account, and every device was signed out.\n\nUse this link within 15 minutes to set up your authenticator app again. It works once:\n${link}\n\nIf the link has expired, ask an administrator for a new one. If you did not expect this, tell an administrator now.`,
-  }),
+  verifyEmail: (link: string) =>
+    emailLayout(
+      'Confirm your email address',
+      [
+        'Welcome to My Ride Nepal! Confirm your email within 24 hours to finish setting up your rider account.',
+        'If you didn’t create an account, you can ignore this email.',
+      ],
+      { label: 'Verify my email', link },
+    ),
+  alreadyRegistered: (link: string) =>
+    emailLayout(
+      'Someone tried to register with your email address',
+      [
+        'You already have a My Ride Nepal account. Sign in with your existing password or choose a new one using the link below.',
+        'If you didn’t try to register, you can ignore this email. Your password hasn’t changed.',
+      ],
+      { label: 'Reset my password', link },
+    ),
+  passwordReset: (link: string) =>
+    emailLayout(
+      'Reset your password',
+      [
+        'We received a request to reset your My Ride Nepal password. This link works once and expires in 30 minutes.',
+        'If you didn’t request a reset, you can ignore this email. Your password stays the same.',
+      ],
+      { label: 'Choose a new password', link },
+    ),
+  passwordChanged: () =>
+    emailLayout('Your password was changed', [
+      'Your My Ride Nepal password has changed. We signed you out on every device.',
+      'If you didn’t make this change, reset your password immediately and contact us.',
+    ]),
+  staffInvitation: (inviter: string, link: string) =>
+    emailLayout(
+      'You have been invited to the My Ride Nepal staff portal',
+      [
+        `${inviter} invited you to join the My Ride Nepal staff portal. Accept your invitation within 72 hours.`,
+        'Have your authenticator app ready. You’ll choose a password and set up two-step verification on the same screen.',
+      ],
+      { label: 'Accept invitation', link },
+    ),
+  staffEnrolment: (link: string) =>
+    emailLayout(
+      'Set up two-step verification for the staff portal',
+      [
+        'An administrator reset two-step verification on your staff account. We signed you out on every device. Use this one-time link within 15 minutes to reconnect your authenticator app.',
+        'If the link expires, ask your administrator for another one. If you didn’t expect this change, contact your administrator immediately.',
+      ],
+      { label: 'Set up authenticator', link },
+    ),
 };
 
 type Catalogue = typeof en;

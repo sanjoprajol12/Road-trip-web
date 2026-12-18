@@ -1,12 +1,14 @@
 # Rate Limits: Single-Instance Limitation and Shared-Storage Plan
 
-Status: **single-instance limitation in force; shared storage planned, not implemented** (2026-11-29). **Owner requirement (2026-11-29):** shared PostgreSQL counters are implemented and the five tests in §3 pass before any multi-instance deployment.
+Status: **implemented** (R1, owner commit 50782de; re-verified 2026-12-07, session 26): migration `0007_shared_rate_limits` (unlogged `rate_limit_hits`), `PostgresRateLimitStore` behind the API and auth limiters, worker clean-up. Tests 1–4 of §3 are explicit in `tests/rate-limit.test.ts`; test 5 holds because the whole backend suite (196/196 on 2026-12-07) runs against the shared store. Multi-instance deployment still needs the owner's review and a load check; history below. **Owner requirement (2026-11-29):** shared PostgreSQL counters are implemented and the five tests in §3 pass before any multi-instance deployment.
 
 ## 1. What is true today
 
 - Every limit (the general `/api` limit and the per-route sign-in, sign-up, recovery and code limits in `src/modules/auth/limits.ts`) uses `express-rate-limit`'s in-memory store. Counters live in **one Node process** and reset when it restarts.
 - This is correct for **exactly one API instance**. With two instances each keeps its own counters, so every limit is effectively multiplied by the number of instances (for example, 10 sign-in guesses a minute instead of 5 with two instances), and a restart clears an attacker's count.
 - Both places are marked in the code with `shortcut:` comments (TD-19). The deployment shape (SYSTEM_ARCHITECTURE §8) states one instance until this plan is done.
+
+Rider and staff reset submissions have separate IP counters (30 per 10 minutes each). Recovery email requests retain their email-and-IP counters. A rate-limited reset never consumes the submitted token.
 
 ## 2. Plan: counters in PostgreSQL (no Redis, TD-13 and TD-19)
 

@@ -22,3 +22,10 @@ Locally they sit side by side as `backend/`, `frontend/` and `admin/`. The web a
 - Roadmap: `docs/architecture/IMPLEMENTATION_ROADMAP.md` · Open questions and risks: `docs/architecture/RISKS_AND_OPEN_QUESTIONS.md`
 - Database: `docs/database/DATABASE_DESIGN.md` · API: `docs/api/API_DESIGN.md` · Security: `docs/security/SECURITY_ARCHITECTURE.md` · Design: `docs/design/DESIGN_SYSTEM.md`
 - Session state: `../handoff.md` · session reports: `../reports/sessions/`
+
+## December implementation review
+
+- [Acceptance checks and outstanding work](architecture/acceptance/S2-S16-checkpoint.md)
+- [Legacy data review](database/LEGACY_MIGRATION_PLAN.md) and [candidate field mappings](database/LEGACY_FIELDS.csv)
+
+[Release readiness, backup rehearsal and operations](RELEASE_READINESS.md)

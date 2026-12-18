@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>S1.4-P6 — Rider profile</title>
+</head>
+<body>
+  <main>
+    <h1>S1.4-P6 — Rider profile</h1>
+    <p>3 December 2026. Ready for owner verification. Browser execution is pending.</p>
+    <h2>Objective and scope</h2>
+    <p>The owner deferred the P5 email delivery problem and approved continuing to the next part. The authenticated profile API already existed. This part adds the private rider profile editor and keeps the public rider profile in S1.5.</p>
+    <h2>Implementation</h2>
+    <p>The rider name in the header opens <code>/account</code>. The existing rider guard redirects guests to sign in and returns them to the profile. Riders can read their private email address and edit display name, username, home city and bio. The form links duplicate username errors to the field and refreshes the header after a successful save. The language control is hidden and the update preserves the stored language preference.</p>
+    <p>Inspected the existing rider profile endpoints, route guards, session hook, API client and schema, form and status components, public layout, S1.4 plan, account policy and browser fixtures.</p>
+    <p>Created <code>frontend/src/features/account/RiderProfile.tsx</code>, <code>frontend/src/pages/account/AccountPage.tsx</code>, <code>frontend/src/pages/account/AccountPage.test.tsx</code>, <code>frontend/e2e/profile.spec.ts</code> and this report. Modified the public router, site layout, English catalogue and rider test fixture type. The backend fixture generator now supplies an editor account and a separate username owner per browser project. Updated the roadmap and requirements inventory.</p>
+    <h2>Security and limitations</h2>
+    <p>Profile requests use the existing session and CSRF client. The update body contains the four editable fields. Profile data is keyed by rider and discarded when the query becomes inactive. No API contract, migration or production backend change was made. The UI presents an unconfirmed rider's profile as read-only. The existing PATCH route uses the broader <code>rider</code> access classification, which allows signed-in unconfirmed accounts to call it directly. Review the intended own-account exception against G2 separately.</p>
+    <h2>Verification</h2>
+    <p>Frontend lint, type checking, 47 tests and production build passed. Three new component tests cover the guest redirect, a field-level username conflict and corrected save with CSRF and session refresh, and unconfirmed read-only behavior. Playwright discovered the new browser scenario in Chromium, Firefox, WebKit and mobile. The local E2E stack was unavailable. Real-browser accessibility, the 360 px layout and the database round trip await execution. No Docker, Git or GitHub operations were used.</p>
+    <h2>Owner verification and next part</h2>
+    <p>Sign in with an existing confirmed test rider and select the name in the header. Edit the profile, try a username held by another test rider, then save with a unique username. Reload and confirm the saved fields, the updated header name and the private read-only email. P5 email delivery remains open. S1.4-P7 rider password change requires explicit approval.</p>
+  </main>
+</body>
+</html>

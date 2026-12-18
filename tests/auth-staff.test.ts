@@ -1,12 +1,16 @@
+import sharp from 'sharp';
+import { randomUUID } from 'node:crypto';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { pino } from 'pino';
 import request from 'supertest';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { auditLogs } from '../src/common/audit/audit.table.js';
+import { PERMISSION_MODULES, PERMISSIONS } from '../src/common/authz/permissions.js';
 import { createStaffAccount, issueStaffEnrolmentLink, resetStaffMfa } from '../src/modules/admin/console.js';
 import {
   loginEvents,
   roles,
+  staffAccountRoles,
   staffAccounts,
   staffInvitations,
   staffRecoveryCodes,
@@ -36,7 +40,8 @@ import {
 import { DEFAULT_AUTH_LIMITS } from '../src/context.js';
 import { buildTestApp } from './helpers.js';
 
-const { app, database, mails, env } = buildTestApp();
+// This file shares one loopback client across 94 cases and can exceed 1,000 requests in a minute.
+const { app, database, mails, env } = buildTestApp({ rateLimitPerMinute: 2000 });
 const { db } = database;
 afterAll(() => database.pool.end());
 
@@ -221,6 +226,25 @@ describe('staff MFA (required, Q-27)', () => {
     expect(login.body.error.code).toBe('mfa_enrolment_required');
     secrets.delete(target.id);
     await staffSignIn(target);
+  });
+});
+
+describe('rider local demo mode leaves staff MFA alone (RIDER_EMAIL_VERIFICATION_MODE)', () => {
+  const demo = buildTestApp({ riderEmailVerification: 'local-demo' });
+  afterAll(() => demo.database.pool.end());
+
+  it('a password alone still reaches no staff route; the TOTP step is still required', async () => {
+    const a = await newStaff(['moderator']);
+    await staffSignIn(a); // enrols the authenticator once
+    const b = browser(demo.app);
+    const login = b.keep(
+      await b.agent.post('/api/v1/admin/auth/login').send({ email: a.email, password: PASSWORD }).expect(200),
+    );
+    expect(login.body.data.mfa).toBe('verify');
+    expect((await b.get('/api/v1/admin/staff').expect(401)).body.error.code).toBe('mfa_required');
+    const code = await totpFor(db, a.id, secrets.get(a.id)!);
+    b.keep(await b.post('/api/v1/admin/auth/mfa/verify', { code }).expect(200));
+    await b.get('/api/v1/admin/riders').expect(200);
   });
 });
 
@@ -1257,15 +1281,17 @@ describe('one-time-link rate limit (staff set-up links and invitations)', () => 
     }
   });
 
-  it('never consumes a valid link that is refused with 429; it works once the window allows it again', async () => {
+  it('never consumes a valid link that is refused with 429; it still works once from an available bucket', async () => {
     const limited = buildTestApp({ authLimits: { ...DEFAULT_AUTH_LIMITS, tokenLink: 1 } });
-    vi.useFakeTimers({ toFake: ['Date'] }); // only Date: real timers, and the database keeps its own clock
     try {
       // Set-up link.
       const p = await newStaff(['moderator']);
       const link = await enrolmentLink(p.email);
-      const start = (token: string) =>
-        request(limited.app).post('/api/v1/admin/auth/enrolment/start').send({ token });
+      const start = (token: string, ip = '198.51.100.20') =>
+        request(limited.app)
+          .post('/api/v1/admin/auth/enrolment/start')
+          .set('X-Forwarded-For', ip)
+          .send({ token });
       await start('not-a-real-token-1').expect(400); // uses the one allowed attempt
       await start(link).expect(429);
       const [row] = await db
@@ -1283,9 +1309,10 @@ describe('one-time-link rate limit (staff set-up links and invitations)', () => 
       // Invitation.
       const inviter = await newStaff(['admin']);
       const token = await invitation(inviter.id);
-      const accept = (t: string) =>
+      const accept = (t: string, ip = '198.51.100.20') =>
         request(limited.app)
           .post('/api/v1/admin/auth/invitations/accept')
+          .set('X-Forwarded-For', ip)
           .send({ token: t, name: 'Patient Person', password: PASSWORD });
       await accept('not-a-real-token-2').expect(400);
       await accept(token).expect(429);
@@ -1298,20 +1325,17 @@ describe('one-time-link rate limit (staff set-up links and invitations)', () => 
         0,
       );
 
-      // The 10-minute window passes: both links still work, once.
-      vi.setSystemTime(Date.now() + 10 * 60_000 + 1_000);
-      await start(link).expect(200);
+      // An available IP bucket proves the refused links were not consumed.
+      await start(link, '198.51.100.21').expect(200);
       const [used] = await db
         .select()
         .from(staffTokens)
         .where(eq(staffTokens.tokenHash, sha256(link)));
       expect(used!.usedAt).not.toBeNull();
-      await accept(token).expect(201);
-      vi.setSystemTime(Date.now() + 10 * 60_000 + 1_000);
-      await start(link).expect(400);
-      await accept(token).expect(400);
+      await accept(token, '198.51.100.21').expect(201);
+      await start(link, '198.51.100.22').expect(400);
+      await accept(token, '198.51.100.22').expect(400);
     } finally {
-      vi.useRealTimers();
       await limited.database.pool.end();
     }
   });
@@ -1498,15 +1522,15 @@ describe('staff password reset limit (S1.2b, E3)', () => {
     }
   });
 
-  it('never consumes a valid reset token refused with 429; it works once the window allows it', async () => {
+  it('never consumes a valid reset token refused with 429; it still works once from an available bucket', async () => {
     const limited = buildTestApp({ authLimits: { ...DEFAULT_AUTH_LIMITS, tokenLink: 1 } });
-    vi.useFakeTimers({ toFake: ['Date'] });
     try {
       const p = await newStaff(['moderator']);
       const token = await issueToken(db, 'staff', p.id, 'password_reset');
-      const reset = (t: string) =>
+      const reset = (t: string, ip = '198.51.100.20') =>
         request(limited.app)
           .post('/api/v1/admin/auth/password/reset')
+          .set('X-Forwarded-For', ip)
           .send({ token: t, password: `${PASSWORD} new` });
       await reset('not-a-real-token-1').expect(400);
       await reset(token).expect(429);
@@ -1515,13 +1539,1535 @@ describe('staff password reset limit (S1.2b, E3)', () => {
         .from(staffTokens)
         .where(eq(staffTokens.tokenHash, sha256(token)));
       expect(row!.usedAt).toBeNull();
-      vi.setSystemTime(Date.now() + 10 * 60_000 + 1_000);
-      await reset(token).expect(200);
-      vi.setSystemTime(Date.now() + 10 * 60_000 + 1_000);
-      await reset(token).expect(400);
+      await reset(token, '198.51.100.21').expect(200);
+      await reset(token, '198.51.100.22').expect(400);
     } finally {
-      vi.useRealTimers();
       await limited.database.pool.end();
     }
   });
+});
+
+describe('roles and the permission catalogue (P2, S1.3a)', () => {
+  const roleName = () =>
+    `Role ${randomToken()
+      .slice(0, 8)
+      .replace(/[^A-Za-z0-9]/g, 'x')}`;
+  /** A custom role made directly in the database (test data), and a signed-in staff member holding it. */
+  async function holderOf(keys: string[]) {
+    const slug = `t_${randomToken()
+      .slice(0, 10)
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, 'x')}`;
+    const [r] = await db.insert(roles).values({ slug, name: roleName() }).returning();
+    for (const key of keys) await db.execute(sql`insert into role_permissions values (${r!.id}, ${key})`);
+    const a = await newStaff([r!.slug]);
+    return { role: r!, a, b: await staffSignIn(a) };
+  }
+  const auditFor = (subjectId: string) =>
+    db
+      .select()
+      .from(auditLogs)
+      .where(eq(auditLogs.subjectId, subjectId))
+      .orderBy(sql`id`);
+  const auditCount = async () => (await db.select({ n: sql<number>`count(*)::int` }).from(auditLogs))[0]!.n;
+  const activeAdmins = async () =>
+    (
+      await db.execute<{ n: number }>(sql`
+        select count(*)::int as n from staff_accounts sa join staff_account_roles sar on sar.staff_account_id = sa.id
+        join roles r on r.id = sar.role_id where r.slug = 'admin' and sa.status = 'active'`)
+    ).rows[0]!.n;
+  const unconfirm = (staffId: string) =>
+    db.update(staffSessions).set({ confirmedAt: null }).where(eq(staffSessions.staffAccountId, staffId));
+  const permissionRows = async (roleIdValue: string) =>
+    (await db.execute(sql`select 1 from role_permissions where role_id = ${roleIdValue}`)).rows.length;
+
+  it('lists every registry key exactly once, grouped by module, to roles.manage holders only', async () => {
+    await request(app).get('/api/v1/admin/permissions').expect(401);
+    await request(app).get('/api/v1/admin/roles').expect(401);
+    // Moderators hold users.view but not roles.manage (owner decision S1.3a: both reads need roles.manage).
+    const { b: mod } = await moderator();
+    for (const path of ['/api/v1/admin/permissions', '/api/v1/admin/roles']) {
+      const r = await mod.get(path).expect(403);
+      expect(r.body.error.code).toBe('forbidden');
+    }
+    const { b } = await holderOf(['roles.manage']);
+    const res = await b.get('/api/v1/admin/permissions').expect(200);
+    expect(res.body.data.map((g: { module: string }) => g.module)).toEqual([...PERMISSION_MODULES]);
+    const keys = res.body.data.flatMap((g: { permissions: string[] }) => g.permissions);
+    expect(keys).toHaveLength(PERMISSIONS.length);
+    expect(new Set(keys)).toEqual(new Set(PERMISSIONS));
+    const group = (m: string) =>
+      res.body.data.find((g: { module: string }) => g.module === m).permissions as string[];
+    expect(group('contributions')).toContain('moderation.evidence.view');
+    expect(group('settings')).toContain('system.cache.manage');
+    const list = await b.get('/api/v1/admin/roles').expect(200);
+    const adminRole = list.body.data.find((r: { slug: string }) => r.slug === 'admin');
+    expect(adminRole).toMatchObject({ isSystem: true, permissions: [...PERMISSIONS] });
+    expect(typeof adminRole.staffCount).toBe('number');
+  });
+
+  it('creates a role with a slug from its name, audits it, and refuses a name in use', async () => {
+    const { b } = await admin();
+    const name = `Content Team ${randomToken()
+      .slice(0, 6)
+      .replace(/[^A-Za-z0-9]/g, 'x')}`;
+    const res = await b
+      .post('/api/v1/admin/roles', { name, permissions: ['places.review', 'audit.view', 'audit.view'] })
+      .expect(201);
+    const created = res.body.data;
+    expect(created).toMatchObject({
+      name,
+      slug: name.toLowerCase().replace(/ /g, '_'),
+      isSystem: false,
+      permissions: ['audit.view', 'places.review'],
+      staffCount: 0,
+    });
+    const [entry] = await auditFor(created.id);
+    expect(entry).toMatchObject({
+      action: 'role.created',
+      actorType: 'staff',
+      subjectType: 'role',
+      data: { slug: created.slug, name, permissions: ['audit.view', 'places.review'] },
+    });
+    // The same name in another case, or a name leading to the same slug.
+    for (const clash of [name.toUpperCase(), name.replace(/ /g, '-')]) {
+      const r = await b.post('/api/v1/admin/roles', { name: clash, permissions: [] }).expect(409);
+      expect(r.body.error.fields.name).toEqual(['A role with this name already exists.']);
+    }
+    for (const bad of [
+      { name: 'x', permissions: [] },
+      { name: 'Valid name', permissions: ['not.a.permission'] },
+      { name: 'Valid name' },
+    ])
+      await b.post('/api/v1/admin/roles', bad).expect(400);
+    expect((await auditFor(created.id)).map((e) => e.action)).toEqual(['role.created']);
+  });
+
+  it('needs a recent password for every change; the action works once the password is confirmed', async () => {
+    const { a, b } = await admin();
+    const victim = (await b.post('/api/v1/admin/roles', { name: roleName(), permissions: [] }).expect(201))
+      .body.data;
+    await unconfirm(a.id);
+    const name = roleName();
+    const refused = [
+      await b.post('/api/v1/admin/roles', { name, permissions: [] }),
+      await b.patch(`/api/v1/admin/roles/${victim.id}`, { name: roleName() }),
+      await b.delete(`/api/v1/admin/roles/${victim.id}`),
+    ];
+    for (const r of refused) {
+      expect(r.status).toBe(403);
+      expect(r.body.error.code).toBe('password_confirmation_required');
+    }
+    expect(await db.select().from(roles).where(eq(roles.name, name))).toHaveLength(0);
+    expect((await auditFor(victim.id)).map((e) => e.action)).toEqual(['role.created']);
+    // A wrong password confirms nothing.
+    await b.post('/api/v1/admin/auth/confirm-password', { password: `${PASSWORD} wrong` }).expect(401);
+    await b.delete(`/api/v1/admin/roles/${victim.id}`).expect(403);
+    await b.post('/api/v1/admin/auth/confirm-password', { password: PASSWORD }).expect(200);
+    await b.delete(`/api/v1/admin/roles/${victim.id}`).expect(200);
+    // Reads never ask for the password.
+    await unconfirm(a.id);
+    await b.get('/api/v1/admin/roles').expect(200);
+    await b.get('/api/v1/admin/permissions').expect(200);
+  });
+
+  it('never lets a non-administrator build, change or delete a role around a permission they lack', async () => {
+    const boss = await admin();
+    const other = (
+      await boss.b
+        .post('/api/v1/admin/roles', { name: roleName(), permissions: ['users.view', 'audit.view'] })
+        .expect(201)
+    ).body.data;
+    const { a, b } = await holderOf(['roles.manage', 'users.view', 'users.suspend']);
+    const before = await auditCount();
+    // Create: only permissions they hold.
+    const add = await b
+      .post('/api/v1/admin/roles', { name: roleName(), permissions: ['users.view', 'audit.view'] })
+      .expect(403);
+    expect(add.body.error.code).toBe('forbidden');
+    await b
+      .post('/api/v1/admin/roles', { name: roleName(), permissions: ['settings.security.manage'] })
+      .expect(403);
+    const own = (
+      await b.post('/api/v1/admin/roles', { name: roleName(), permissions: ['users.suspend'] }).expect(201)
+    ).body.data;
+    // Edit: no adding what they lack, even to a role they created.
+    await b
+      .patch(`/api/v1/admin/roles/${own.id}`, { permissions: ['users.suspend', 'audit.view'] })
+      .expect(403);
+    // A role holding a permission they lack: no rename, no removal, no deletion.
+    await b.patch(`/api/v1/admin/roles/${other.id}`, { name: roleName() }).expect(403);
+    await b.patch(`/api/v1/admin/roles/${other.id}`, { permissions: ['users.view'] }).expect(403);
+    await b.delete(`/api/v1/admin/roles/${other.id}`).expect(403);
+    await b.patch(`/api/v1/admin/roles/${await roleId('moderator')}`, { permissions: [] }).expect(403);
+    // Nor can they give themselves more through the role they hold.
+    const [held] = await db
+      .select()
+      .from(staffAccountRoles)
+      .where(eq(staffAccountRoles.staffAccountId, a.id));
+    await b
+      .patch(`/api/v1/admin/roles/${held!.roleId}`, {
+        permissions: ['roles.manage', 'users.view', 'users.suspend', 'audit.view'],
+      })
+      .expect(403);
+    await b.get('/api/v1/admin/audit-logs').expect(403);
+    // Within what they hold, changes work.
+    await b
+      .patch(`/api/v1/admin/roles/${own.id}`, { permissions: ['users.suspend', 'users.view'] })
+      .expect(200);
+    await b.delete(`/api/v1/admin/roles/${own.id}`).expect(200);
+    // Only the three allowed changes (create, update, delete of their own role) were audited.
+    expect((await auditFor(own.id)).map((e) => e.action)).toEqual([
+      'role.created',
+      'role.updated',
+      'role.deleted',
+    ]);
+    expect(await auditCount()).toBe(before + 3);
+    expect((await auditFor(other.id)).map((e) => e.action)).toEqual(['role.created']);
+    expect(await permissionRows(other.id)).toBe(2);
+  });
+
+  it('never grants through assignment what the assigner lacks, even with a role an administrator built', async () => {
+    const boss = await admin();
+    const { b } = await holderOf(['roles.manage', 'users.view', 'users.roles.manage', 'users.manage_staff']);
+    const strong = (
+      await boss.b.post('/api/v1/admin/roles', { name: roleName(), permissions: ['audit.view'] }).expect(201)
+    ).body.data;
+    const target = await newStaff([]);
+    const r = await b.put(`/api/v1/admin/staff/${target.id}/roles`, { roleIds: [strong.id] }).expect(403);
+    expect(r.body.error.message).toBe('You cannot grant a permission you do not hold.');
+    expect(
+      await db.select().from(staffAccountRoles).where(eq(staffAccountRoles.staffAccountId, target.id)),
+    ).toHaveLength(0);
+  });
+
+  it('keeps admin fixed, built-in roles undeletable, and the active administrators unchanged', async () => {
+    const { b } = await admin();
+    const adminRole = await roleId('admin');
+    const moderatorRole = await roleId('moderator');
+    const admins = await activeAdmins();
+    for (const body of [{ name: 'Superuser' }, { permissions: [] }, { permissions: ['users.view'] }]) {
+      const r = await b.patch(`/api/v1/admin/roles/${adminRole}`, body).expect(409);
+      expect(r.body.error.code).toBe('role_built_in');
+    }
+    for (const id of [adminRole, moderatorRole]) {
+      const r = await b.delete(`/api/v1/admin/roles/${id}`).expect(409);
+      expect(r.body.error.code).toBe('role_built_in');
+    }
+    const [adminRow] = await db.select().from(roles).where(eq(roles.id, adminRole));
+    expect(adminRow).toMatchObject({ slug: 'admin', name: 'Administrator', isSystem: true });
+    expect(await permissionRows(adminRole)).toBe(0);
+    expect(await activeAdmins()).toBe(admins);
+    expect(await auditFor(adminRole)).toHaveLength(0);
+    await b.get('/api/v1/admin/staff').expect(200);
+    // Moderator is built in only against deletion (F1): it can be renamed, and renamed back.
+    await b.patch(`/api/v1/admin/roles/${moderatorRole}`, { name: 'Moderators' }).expect(200);
+    const back = await b.patch(`/api/v1/admin/roles/${moderatorRole}`, { name: 'Moderator' }).expect(200);
+    expect(back.body.data).toMatchObject({ slug: 'moderator', name: 'Moderator', isSystem: true });
+  });
+
+  it('refuses to delete a role staff hold or an open invitation offers; deletes it once unused', async () => {
+    const { b } = await admin();
+    const r = (
+      await b.post('/api/v1/admin/roles', { name: roleName(), permissions: ['events.view'] }).expect(201)
+    ).body.data;
+    const holder = await newStaff([r.slug]);
+    const held = await b.delete(`/api/v1/admin/roles/${r.id}`).expect(409);
+    expect(held.body.error.code).toBe('role_in_use');
+    const listed = (await b.get('/api/v1/admin/roles').expect(200)).body.data;
+    expect(listed.find((x: { id: string }) => x.id === r.id).staffCount).toBe(1);
+    await b.put(`/api/v1/admin/staff/${holder.id}/roles`, { roleIds: [] }).expect(200);
+
+    const email = uniqueEmail('invitee');
+    await b
+      .post('/api/v1/admin/staff/invitations', { email, name: 'Invited Person', roleIds: [r.id] })
+      .expect(201);
+    const offered = await b.delete(`/api/v1/admin/roles/${r.id}`).expect(409);
+    expect(offered.body.error.code).toBe('role_in_use');
+    // An expired invitation no longer blocks it.
+    await db
+      .update(staffInvitations)
+      .set({ expiresAt: new Date(Date.now() - 1000) })
+      .where(eq(staffInvitations.email, email));
+    await b.delete(`/api/v1/admin/roles/${r.id}`).expect(200);
+    expect(await db.select().from(roles).where(eq(roles.id, r.id))).toHaveLength(0);
+    expect(await permissionRows(r.id)).toBe(0);
+    const entries = await auditFor(r.id);
+    expect(entries.map((e) => e.action)).toEqual(['role.created', 'role.deleted']);
+    expect(entries[1]).toMatchObject({ data: { slug: r.slug, name: r.name, permissions: ['events.view'] } });
+    await b.delete(`/api/v1/admin/roles/${r.id}`).expect(404);
+  });
+
+  it('applies a permission change at the holder’s next request, without ending their session', async () => {
+    const boss = await admin();
+    const { role, a, b } = await holderOf(['users.view']);
+    await b.get('/api/v1/admin/audit-logs').expect(403);
+    const sessionIds = async () =>
+      (await db.select().from(staffSessions).where(eq(staffSessions.staffAccountId, a.id))).map((s) => s.id);
+    const before = await sessionIds();
+    await boss.b
+      .patch(`/api/v1/admin/roles/${role.id}`, { permissions: ['users.view', 'audit.view'] })
+      .expect(200);
+    await b.get('/api/v1/admin/audit-logs').expect(200);
+    const state = await b.get('/api/v1/admin/auth/session').expect(200);
+    expect(state.body.data.staff.permissions).toEqual(expect.arrayContaining(['audit.view', 'users.view']));
+    await boss.b.patch(`/api/v1/admin/roles/${role.id}`, { permissions: ['users.view'] }).expect(200);
+    await b.get('/api/v1/admin/audit-logs').expect(403);
+    expect(await sessionIds()).toEqual(before);
+    const updates = (await auditFor(role.id)).filter((e) => e.action === 'role.updated');
+    expect(updates.map((e) => e.data)).toEqual([
+      {
+        slug: role.slug,
+        permissions: {
+          before: ['users.view'],
+          after: ['audit.view', 'users.view'],
+          added: ['audit.view'],
+          removed: [],
+        },
+      },
+      {
+        slug: role.slug,
+        permissions: {
+          before: ['audit.view', 'users.view'],
+          after: ['users.view'],
+          added: [],
+          removed: ['audit.view'],
+        },
+      },
+    ]);
+    // A change that changes nothing records nothing.
+    await boss.b
+      .patch(`/api/v1/admin/roles/${role.id}`, { permissions: ['users.view'], name: role.name })
+      .expect(200);
+    expect((await auditFor(role.id)).filter((e) => e.action === 'role.updated')).toHaveLength(2);
+    // A rename is audited with before and after, and keeps the slug.
+    const renamed = roleName();
+    const res = await boss.b.patch(`/api/v1/admin/roles/${role.id}`, { name: renamed }).expect(200);
+    expect(res.body.data).toMatchObject({ slug: role.slug, name: renamed, staffCount: 1 });
+    expect((await auditFor(role.id)).at(-1)).toMatchObject({
+      action: 'role.updated',
+      data: { slug: role.slug, name: { before: role.name, after: renamed } },
+    });
+  });
+
+  it('answers 404 for an unknown role, 400 for a bad id or an empty change, 403 without roles.manage', async () => {
+    const { b } = await admin();
+    const missing = '0192f0c8-0000-7000-8000-000000000000';
+    await b.patch(`/api/v1/admin/roles/${missing}`, { name: roleName() }).expect(404);
+    await b.delete(`/api/v1/admin/roles/${missing}`).expect(404);
+    await b.patch('/api/v1/admin/roles/not-a-uuid', { name: roleName() }).expect(400);
+    await b.delete('/api/v1/admin/roles/not-a-uuid').expect(400);
+    const r = (await b.post('/api/v1/admin/roles', { name: roleName(), permissions: [] }).expect(201)).body
+      .data;
+    await b.patch(`/api/v1/admin/roles/${r.id}`, {}).expect(400);
+    const { b: mod } = await moderator();
+    await mod.patch(`/api/v1/admin/roles/${r.id}`, { name: roleName() }).expect(403);
+    await mod.delete(`/api/v1/admin/roles/${r.id}`).expect(403);
+    await mod.post('/api/v1/admin/roles', { name: roleName(), permissions: [] }).expect(403);
+    await request(app).delete(`/api/v1/admin/roles/${r.id}`).expect(401);
+  });
+});
+
+// S1.3a-P10a (master plan §6.1 mandatory security checks): evidence for what the first role tests did not
+// cover. Tests only; a failure here is a defect to report, not to fix within this part.
+describe('roles: security verification (S1.3a-P10a)', () => {
+  const roleName = () =>
+    `Role ${randomToken()
+      .slice(0, 8)
+      .replace(/[^A-Za-z0-9]/g, 'x')}`;
+  const auditFor = (subjectId: string) =>
+    db
+      .select()
+      .from(auditLogs)
+      .where(eq(auditLogs.subjectId, subjectId))
+      .orderBy(sql`id`);
+  async function holderOf(keys: string[]) {
+    const slug = `t_${randomToken()
+      .slice(0, 10)
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, 'x')}`;
+    const [r] = await db.insert(roles).values({ slug, name: roleName() }).returning();
+    for (const key of keys) await db.execute(sql`insert into role_permissions values (${r!.id}, ${key})`);
+    const a = await newStaff([r!.slug]);
+    return { role: r!, a };
+  }
+
+  it('answers 401 to every role route without a session, and changes nothing', async () => {
+    const { b } = await admin();
+    const r = (await b.post('/api/v1/admin/roles', { name: roleName(), permissions: [] }).expect(201)).body
+      .data;
+    const anon = request(app);
+    await anon.get('/api/v1/admin/permissions').expect(401);
+    await anon.get('/api/v1/admin/roles').expect(401);
+    await anon.post('/api/v1/admin/roles').send({ name: roleName(), permissions: [] }).expect(401);
+    await anon.patch(`/api/v1/admin/roles/${r.id}`).send({ name: roleName() }).expect(401);
+    await anon.delete(`/api/v1/admin/roles/${r.id}`).expect(401);
+    const [row] = await db.select().from(roles).where(eq(roles.id, r.id));
+    expect(row!.name).toBe(r.name);
+    expect((await auditFor(r.id)).map((e) => e.action)).toEqual(['role.created']);
+  });
+
+  it('keeps passwords, tokens, cookies and raw addresses out of role audit entries', async () => {
+    const { a, b } = await admin();
+    const created = (
+      await b.post('/api/v1/admin/roles', { name: roleName(), permissions: ['audit.view'] }).expect(201)
+    ).body.data;
+    await b.post('/api/v1/admin/auth/confirm-password', { password: PASSWORD }).expect(200);
+    await b
+      .patch(`/api/v1/admin/roles/${created.id}`, { name: roleName(), permissions: ['events.view'] })
+      .expect(200);
+    await b.delete(`/api/v1/admin/roles/${created.id}`).expect(200);
+    const entries = await auditFor(created.id);
+    expect(entries.map((e) => e.action)).toEqual(['role.created', 'role.updated', 'role.deleted']);
+    const cookie = (await db.select().from(staffSessions).where(eq(staffSessions.staffAccountId, a.id)))[0]!;
+    const secrets = [PASSWORD, b.csrf, cookie.id];
+    for (const e of entries) {
+      // Only the documented fields, and nothing secret anywhere in the row.
+      expect(Object.keys(e.data as object).sort()).toEqual(
+        e.action === 'role.updated' ? ['name', 'permissions', 'slug'] : ['name', 'permissions', 'slug'],
+      );
+      const text = JSON.stringify(e);
+      for (const s of secrets) expect(text).not.toContain(s);
+      expect(text).not.toMatch(/127\.0\.0\.1|::1|::ffff/);
+      expect(e).toMatchObject({ actorType: 'staff', actorId: a.id, subjectType: 'role' });
+    }
+  });
+
+  it('ignores body fields the API does not accept: no built-in flag, no chosen slug', async () => {
+    const { b } = await admin();
+    const name = roleName();
+    const res = await b
+      .post('/api/v1/admin/roles', { name, permissions: [], isSystem: true, slug: 'admin', id: randomUUID() })
+      .expect(201);
+    expect(res.body.data).toMatchObject({ isSystem: false, slug: name.toLowerCase().replace(/ /g, '_') });
+    // A later edit cannot make it built in or change its slug either.
+    const edited = await b
+      .patch(`/api/v1/admin/roles/${res.body.data.id}`, { name: roleName(), isSystem: true, slug: 'x_y' })
+      .expect(200);
+    expect(edited.body.data).toMatchObject({ isSystem: false, slug: res.body.data.slug });
+    await b.delete(`/api/v1/admin/roles/${res.body.data.id}`).expect(200);
+  });
+
+  it('validates names and permission lists at their boundaries', async () => {
+    const { b } = await admin();
+    // The unique part comes first: slugs keep only 40 characters, and roles persist between test runs.
+    const sixty = `R${randomToken()
+      .slice(0, 8)
+      .replace(/[^A-Za-z0-9]/g, 'x')}${'a'.repeat(51)}`;
+    expect(sixty).toHaveLength(60);
+    await b.post('/api/v1/admin/roles', { name: sixty, permissions: [] }).expect(201);
+    const bad: object[] = [
+      { name: `${sixty}b`, permissions: [] }, // 61 characters
+      { name: '     ', permissions: [] }, // only spaces
+      { name: ' a ', permissions: [] }, // 1 character after trimming
+      { name: 12345, permissions: [] },
+      { name: roleName(), permissions: 'audit.view' },
+      { name: roleName(), permissions: [42] },
+      { name: roleName(), permissions: Array.from({ length: PERMISSIONS.length + 1 }, () => 'audit.view') },
+      { name: roleName(), permissions: ['AUDIT.VIEW'] },
+      { name: roleName(), permissions: ['audit.view '] },
+    ];
+    for (const body of bad) {
+      const r = await b.post('/api/v1/admin/roles', body);
+      expect([r.status, r.body.error?.code], JSON.stringify(body).slice(0, 80)).toEqual([
+        400,
+        'validation_failed',
+      ]);
+    }
+    // Every key at once is accepted; surrounding spaces in the name are trimmed.
+    const all = await b
+      .post('/api/v1/admin/roles', { name: `  ${roleName()}  `, permissions: [...PERMISSIONS] })
+      .expect(201);
+    expect(all.body.data.name).toBe(all.body.data.name.trim());
+    expect(all.body.data.permissions).toHaveLength(PERMISSIONS.length);
+    const raw = await request(app)
+      .post('/api/v1/admin/roles')
+      .set('x-csrf-token', b.csrf)
+      .set('Content-Type', 'application/json')
+      .set('Cookie', '')
+      .send('{"name": ');
+    expect(raw.status).toBeGreaterThanOrEqual(400);
+    expect(raw.status).toBeLessThan(500);
+  });
+
+  it('applies a change to every session of the holder, not only one', async () => {
+    const boss = await admin();
+    const { role, a } = await holderOf(['users.view']);
+    const one = await staffSignIn(a);
+    const two = await staffSignIn(a);
+    await one.get('/api/v1/admin/audit-logs').expect(403);
+    await two.get('/api/v1/admin/audit-logs').expect(403);
+    await boss.b
+      .patch(`/api/v1/admin/roles/${role.id}`, { permissions: ['users.view', 'audit.view'] })
+      .expect(200);
+    await one.get('/api/v1/admin/audit-logs').expect(200);
+    await two.get('/api/v1/admin/audit-logs').expect(200);
+    await boss.b.patch(`/api/v1/admin/roles/${role.id}`, { permissions: ['users.view'] }).expect(200);
+    await one.get('/api/v1/admin/audit-logs').expect(403);
+    await two.get('/api/v1/admin/audit-logs').expect(403);
+    // Neither session ended.
+    await one.get('/api/v1/admin/staff').expect(200);
+    await two.get('/api/v1/admin/staff').expect(200);
+  });
+
+  it('serialises concurrent edits of one role: both apply in turn and the audit trail chains', async () => {
+    const one = await admin();
+    const two = await admin();
+    const r = (await one.b.post('/api/v1/admin/roles', { name: roleName(), permissions: [] }).expect(201))
+      .body.data;
+    const results = await Promise.all([
+      one.b.patch(`/api/v1/admin/roles/${r.id}`, { permissions: ['audit.view'] }),
+      two.b.patch(`/api/v1/admin/roles/${r.id}`, { permissions: ['events.view'] }),
+    ]);
+    expect(results.map((x) => x.status)).toEqual([200, 200]);
+    const updates = (await auditFor(r.id)).filter((e) => e.action === 'role.updated');
+    expect(updates).toHaveLength(2);
+    const [first, second] = updates.map(
+      (e) => (e.data as { permissions: { before: string[]; after: string[] } }).permissions,
+    );
+    expect(first!.before).toEqual([]);
+    expect(second!.before).toEqual(first!.after); // the second saw the first's result (row lock)
+    const [{ rows }] = [
+      await db.execute<{ k: string }>(
+        sql`select permission_key as k from role_permissions where role_id = ${r.id}`,
+      ),
+    ];
+    expect(rows.map((x) => x.k)).toEqual(second!.after);
+  });
+
+  it('deletes a role once when two deletions race', async () => {
+    const one = await admin();
+    const two = await admin();
+    const r = (await one.b.post('/api/v1/admin/roles', { name: roleName(), permissions: [] }).expect(201))
+      .body.data;
+    const results = await Promise.all([
+      one.b.delete(`/api/v1/admin/roles/${r.id}`),
+      two.b.delete(`/api/v1/admin/roles/${r.id}`),
+    ]);
+    expect(results.map((x) => x.status).sort()).toEqual([200, 404]);
+    expect((await auditFor(r.id)).filter((e) => e.action === 'role.deleted')).toHaveLength(1);
+  });
+
+  // Found defect D-1 in S1.3a-P10a (500 when a role was deleted between the grant check and the insert); fixed
+  // in S1.3a-P10b by running assertCanGrant inside the transaction with a KEY SHARE lock on the roles.
+  it('never leaves a staff member holding a deleted role when deletion races assignment', async () => {
+    const one = await admin();
+    const two = await admin();
+    const statuses: string[] = [];
+    for (let i = 0; i < 8; i++) {
+      const r = (await one.b.post('/api/v1/admin/roles', { name: roleName(), permissions: [] }).expect(201))
+        .body.data;
+      const target = await newStaff([]);
+      const [del, assign] = await Promise.all([
+        one.b.delete(`/api/v1/admin/roles/${r.id}`),
+        two.b.put(`/api/v1/admin/staff/${target.id}/roles`, { roleIds: [r.id] }),
+      ]);
+      statuses.push(`${del.status}/${assign.status}`);
+      const exists = (await db.select().from(roles).where(eq(roles.id, r.id))).length === 1;
+      const held = await db
+        .select()
+        .from(staffAccountRoles)
+        .where(eq(staffAccountRoles.staffAccountId, target.id));
+      // Consistent end states only: deleted and not held, or kept and held (deletion refused as in use).
+      if (del.status === 200) {
+        expect(exists).toBe(false);
+        expect(held).toHaveLength(0);
+      } else {
+        expect(del.status).toBe(409);
+        expect(exists).toBe(true);
+      }
+      // No server error, whichever wins.
+      expect(assign.status, `assignment answered ${assign.status}`).toBeLessThan(500);
+      expect(del.status).toBeLessThan(500);
+    }
+    expect(statuses).toHaveLength(8);
+    // Only the two clean outcomes: the deletion wins (assignment: 400 unknown role) or the assignment wins
+    // (deletion: 409 in use).
+    for (const s of statuses) expect(['200/400', '409/200']).toContain(s);
+  });
+
+  it('never stores an invitation offering a deleted role when deletion races the invitation (D-1)', async () => {
+    const one = await admin();
+    const two = await admin();
+    for (let i = 0; i < 8; i++) {
+      const r = (await one.b.post('/api/v1/admin/roles', { name: roleName(), permissions: [] }).expect(201))
+        .body.data;
+      const email = uniqueEmail('race-invite');
+      const [del, invite] = await Promise.all([
+        one.b.delete(`/api/v1/admin/roles/${r.id}`),
+        two.b.post('/api/v1/admin/staff/invitations', { email, name: 'Race Invitee', roleIds: [r.id] }),
+      ]);
+      expect(`${del.status}/${invite.status}`, 'deletion/invitation').toMatch(/^(200\/400|409\/201)$/);
+      const exists = (await db.select().from(roles).where(eq(roles.id, r.id))).length === 1;
+      const offered = await db.execute(sql`
+        select 1 from staff_invitation_roles sir join staff_invitations si on si.id = sir.invitation_id
+        where si.email = ${email} and sir.role_id = ${r.id}`);
+      if (del.status === 200) {
+        expect(exists).toBe(false);
+        expect(offered.rows).toHaveLength(0);
+        // The refused invitation was not stored at all.
+        expect(
+          await db.select().from(staffInvitations).where(eq(staffInvitations.email, email)),
+        ).toHaveLength(0);
+      } else {
+        expect(exists).toBe(true);
+        expect(offered.rows).toHaveLength(1);
+      }
+    }
+  });
+});
+
+describe('general settings (S2)', () => {
+  it('protects reads and writes, validates input, refreshes the public cache and audits changes', async () => {
+    const path = '/api/v1/admin/settings/general';
+    await request(app).get(path).expect(401);
+    const observer = await moderator();
+    await observer.b.get(path).expect(403);
+    const { a, b } = await admin();
+    const current = (await b.get(path).expect(200)).body.data;
+    await request(app).get('/api/v1/site').expect(200);
+    await b.put(path, { ...current, timeZone: 'Not/AZone' }).expect(400);
+    await b.put(path, { ...current, extra: 'not accepted' }).expect(400);
+    try {
+      const appearance = {
+        primary: '#622881',
+        hero: '#193024',
+        button: '#304171',
+        field: '#ffefec',
+        secondary: '#fdd361',
+        navigation: '#191224',
+        footer: '#101933',
+      };
+      await b.put(path, { ...current, appearance: { ...appearance, primary: 'url(invalid)' } }).expect(400);
+      await b.put(path, { ...current, appearance, tagline: 'Test tagline' }).expect(200);
+      const site = await request(app).get('/api/v1/site').expect(200);
+      expect(site.body.data).toMatchObject({ appearance, tagline: 'Test tagline' });
+      const [event] = await db
+        .select()
+        .from(auditLogs)
+        .where(and(eq(auditLogs.actorId, a.id), eq(auditLogs.action, 'settings.updated')));
+      expect(event?.data).toMatchObject({ group: 'general', fields: expect.arrayContaining(['tagline']) });
+      expect(event?.data).not.toHaveProperty('tagline');
+    } finally {
+      await b.put(path, current).expect(200);
+    }
+  });
+});
+
+describe('maintenance mode (S2)', () => {
+  it('guards the switch and issues read-only links revoked across maintenance periods', async () => {
+    const path = '/api/v1/admin/settings/maintenance';
+    const issue = path + '/preview';
+    const session = '/api/v1/auth/session';
+    const observer = await moderator();
+    await observer.b.put(path, { enabled: true }).expect(403);
+    await observer.b.post(issue).expect(403);
+    const { b } = await admin();
+    await b.put(path, { enabled: 'true' }).expect(400);
+    await b.post(issue).expect(409);
+    try {
+      await b.put(path, { enabled: true }).expect(200);
+      await b.get(path).expect(200, { data: { enabled: true } });
+      await request(app).get('/api/v1/health/live').expect(200);
+      await request(app).get(session).expect('Retry-After', '60').expect(503);
+      const site = await request(app).get('/api/v1/site').expect(200);
+      expect(site.body.data).toMatchObject({ maintenance: true, preview: false });
+      const link = await b.post(issue).expect('Cache-Control', 'no-store').expect(200);
+      const token = new URL(link.body.data.url).hash.slice('#preview='.length);
+      const auth = 'Bearer ' + token;
+      await request(app)
+        .get(session)
+        .set('Authorization', auth + 'x')
+        .expect(503);
+      await request(app).get(session).set('Authorization', auth).expect(200);
+      await request(app).post('/api/v1/auth/register').set('Authorization', auth).expect(503);
+      await b.put(path, { enabled: false }).expect(200);
+      await request(app).get(session).expect(200);
+      await b.put(path, { enabled: true }).expect(200);
+      await request(app).get(session).set('Authorization', auth).expect(503);
+    } finally {
+      await b.put(path, { enabled: false }).expect(200);
+    }
+  });
+});
+
+it('restricts and audits clearing public settings', async () => {
+  const path = '/api/v1/admin/settings/cache/clear';
+  await (await moderator()).b.post(path).expect(403);
+  const { a, b } = await admin();
+  await b.post(path).expect(200, { data: { cleared: true } });
+  const events = await db
+    .select()
+    .from(auditLogs)
+    .where(and(eq(auditLogs.actorId, a.id), eq(auditLogs.action, 'settings.cache_cleared')));
+  expect(events).toHaveLength(1);
+});
+
+it('strips metadata, approves real images, protects draft destinations and blocks deletion in use', async () => {
+  const { b } = await admin();
+  const media = '/api/v1/admin/media';
+  const dest = '/api/v1/admin/destinations';
+  const publicDest = '/api/v1/destinations';
+  const slug = 'test-' + randomUUID();
+  const sample = await sharp({ create: { width: 24, height: 12, channels: 3, background: '#334455' } })
+    .jpeg()
+    .withMetadata()
+    .toBuffer();
+  await b.get('/api/v1/admin/settings/storage').expect(200);
+  await b.post(media).field('alt', 'Invalid').attach('image', Buffer.from('fake'), 'fake.jpg').expect(400);
+  const uploaded = await b
+    .post(media)
+    .field('alt', 'Mountain road')
+    .attach('image', sample, 'test.jpg')
+    .expect(200);
+  const imageId = uploaded.body.data.id;
+  const image = '/api/v1/media/' + imageId + '/image';
+  await request(app).get(image).expect(404);
+  const body = {
+    name: slug,
+    slug,
+    province: 'Bagmati',
+    district: 'Kathmandu',
+    locality: 'Kathmandu',
+    description: 'A test destination',
+    latitude: 27.7,
+    longitude: 85.3,
+    facts: [],
+    imageId,
+    published: false,
+  };
+  await b.post(dest, body).expect(409);
+  const generalPath = '/api/v1/admin/settings/general';
+  const original = (await b.get(generalPath).expect(200)).body.data;
+  const front = {
+    images: { banner: imageId },
+    labels: { primary: 'Find rides' },
+    links: { primary: 'routes' },
+  };
+  await b.put(generalPath, { ...original, front }).expect(409);
+  await b.post(media + '/' + imageId + '/approve').expect(200);
+  try {
+    await b
+      .put(generalPath, { ...original, front: { links: { primary: 'https://example.org' } } })
+      .expect(400);
+    await b.put(generalPath, { ...original, front }).expect(200);
+    expect((await request(app).get('/api/v1/site').expect(200)).body.data).toMatchObject({
+      front,
+      frontMedia: [{ id: imageId, alt: 'Mountain road' }],
+    });
+    await b.delete(media + '/' + imageId).expect(409);
+  } finally {
+    await b.put(generalPath, original).expect(200);
+  }
+  const served = await request(app).get(image).expect(200);
+  const info = await sharp(served.body).metadata();
+  expect(info.format).toBe('webp');
+  expect(info.exif).toBeUndefined();
+  await b.post(dest, { ...body, latitude: 0 }).expect(400);
+  const id = (await b.post(dest, body).expect(200)).body.data.id;
+  await request(app)
+    .get(publicDest + '/' + slug)
+    .expect(404);
+  await b.delete(media + '/' + imageId).expect(409);
+  await b.put(dest + '/' + id, { ...body, published: true }).expect(200);
+  const result = await request(app).get(publicDest).query({ q: slug, province: 'Bagmati' }).expect(200);
+  expect(result.body.data).toMatchObject([{ slug, alt: 'Mountain road' }]);
+  await b.delete(dest + '/' + id).expect(409);
+  await b.put(dest + '/' + id, body).expect(200);
+  await b.delete(dest + '/' + id).expect(200);
+  await b.delete(media + '/' + imageId).expect(200);
+  await request(app).get(image).expect(404);
+});
+
+it('keeps claim decisions independent, private and protected against self-review and races', async () => {
+  const u = await rider();
+  await request(app)
+    .post('/api/v1/auth/email/verify')
+    .send({ token: tokenFrom(mails, u.email, '/verify-email') })
+    .expect(200);
+  const person = browser(app);
+  person.keep(await person.post('/api/v1/auth/login', { email: u.email, password: PASSWORD }).expect(200));
+  const mine = '/api/v1/me/verification-claims';
+  const queue = '/api/v1/admin/verification-claims';
+  const application = { kind: 'contributor', evidence: 'Example of previously published work' };
+  const id = (await person.post(mine, application).expect(200)).body.data.id;
+  await person.post(mine, application).expect(409);
+  await person.post(mine, { ...application, kind: 'organizer' }).expect(200);
+  const own = await admin();
+  const link = '/api/v1/admin/auth/rider-link';
+  await own.b.post(link, { email: u.email, password: PASSWORD }).expect(200);
+  const decision = queue + '/' + id + '/decision';
+  await own.b.post(decision, { status: 'approved' }).expect(403);
+  await own.b.send('delete', link, { email: u.email, password: PASSWORD }).expect(200);
+  await own.b.post(decision, { status: 'approved' }).expect(403);
+  const reviewer = await admin();
+  await reviewer.b.get(queue).expect(200);
+  await reviewer.b.post(decision, { status: 'rejected', reason: 'no' }).expect(400);
+  const results = await Promise.all([1, 2].map(() => reviewer.b.post(decision, { status: 'approved' })));
+  expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
+  await reviewer.b.post(decision, { status: 'suspended', reason: 'Needs evidence review' }).expect(200);
+  await reviewer.b.post(decision, { status: 'reinstated' }).expect(200);
+  const list = await person.get(mine).expect(200);
+  expect(list.body.data).toMatchObject([
+    { kind: 'organizer', status: 'pending' },
+    {
+      status: 'approved',
+      history: [{ status: 'approved' }, { status: 'suspended' }, { status: 'reinstated' }],
+    },
+  ]);
+  expect(JSON.stringify(list.body)).not.toContain(reviewer.a.id);
+});
+
+it('publishes routes with real geometry, moderates road reports and isolates inboxes', async () => {
+  const { b } = await admin();
+  const key = 'road-' + randomUUID();
+  async function createPlace(index: number) {
+    const place = {
+      name: key + index,
+      slug: key + index,
+      province: 'Bagmati',
+      district: 'Kathmandu',
+      locality: 'Kathmandu',
+      description: 'A test destination',
+      latitude: 27.7,
+      longitude: 85.3 + index / 100,
+      facts: [],
+      imageId: null,
+      published: true,
+    };
+    return (await b.post('/api/v1/admin/destinations', place).expect(200)).body.data.id as string;
+  }
+  const origin = await createPlace(0),
+    end = await createPlace(1);
+  const path = '/api/v1/admin/routes';
+  const segment = {
+    origin,
+    end,
+    km: null,
+    minutes: null,
+    surface: 'Paved',
+    track: [
+      [85.3, 27.7],
+      [85.31, 27.7],
+    ],
+  };
+  const route = {
+    name: key,
+    slug: key,
+    difficulty: 'easy',
+    season: null,
+    published: true,
+    segments: [segment],
+  };
+  await b
+    .post(path, {
+      ...route,
+      segments: [
+        {
+          ...segment,
+          track: [
+            [27.7, 85.3],
+            [27.7, 85.31],
+          ],
+        },
+      ],
+    })
+    .expect(400);
+  const id = (await b.post(path, route).expect(200)).body.data.id;
+  const services = '/api/v1/admin/services';
+  await b
+    .post(services, {
+      destinationId: origin,
+      name: 'Test station',
+      kind: 'fuel',
+      latitude: 27.7,
+      longitude: 85.3,
+      source: 'Test source',
+      confirmed: '2025-01-01',
+    })
+    .expect(200);
+  const url = '/api/v1/routes/' + key;
+  const detail = (await request(app).get(url).expect(200)).body.data;
+  expect(detail.km).toBeCloseTo(0.98, 1);
+  expect(detail.minutes).toBeNull();
+  expect(detail.services).toHaveLength(1);
+  const u = await rider();
+  await request(app)
+    .post('/api/v1/auth/email/verify')
+    .send({ token: tokenFrom(mails, u.email, '/verify-email') })
+    .expect(200);
+  const person = browser(app);
+  person.keep(await person.post('/api/v1/auth/login', { email: u.email, password: PASSWORD }).expect(200));
+  const tripsPath = '/api/v1/me/trips';
+  const date = '2027-02-01';
+  const stop = {
+    date,
+    name: 'Morning',
+    kind: 'route',
+    reference: id,
+    overnight: false,
+    route: { id, version: 1 },
+  };
+  const itinerary = {
+    name: 'Ride',
+    start: date,
+    end: date,
+    plan: { motorcycle: '', notes: '', budget: 0, checklist: [], costs: [], stops: [stop] },
+  };
+  const tripPath = tripsPath + '/' + (await person.post(tripsPath, itinerary).expect(200)).body.data.id;
+  const info = (await person.get(tripPath).expect(200)).body.data.routes;
+  expect(info).toMatchObject([{ reference: id, slug: key, legs: [{ minutes: null }] }]);
+  expect(info[0].legs[0]).not.toHaveProperty('track');
+  const update = (changes: Record<string, unknown>) =>
+    person.patch(tripPath, {
+      ...itinerary,
+      version: 1,
+      plan: { ...itinerary.plan, stops: [{ ...stop, ...changes }] },
+    });
+  await update({ route: { id, version: 99 } }).expect(409);
+  await update({ kind: 'segment' }).expect(409);
+  await update({ kind: 'destination', reference: detail.segments[0].id }).expect(409);
+  await person
+    .patch(tripPath, { ...itinerary, version: 1, plan: { ...itinerary.plan, stops: [stop, stop] } })
+    .expect(400);
+  await update({ kind: 'segment', reference: detail.segments[0].id }).expect(200);
+  expect((await person.get(tripPath).expect(200)).body.data.routes[0].reference).toBe(detail.segments[0].id);
+  const matchUrl = '/api/v1/route-matches?experience=easy&hours=3&days=1&km=50&start=' + key + '0';
+  expect(
+    (
+      await request(app)
+        .get(matchUrl)
+        .expect('cache-control', /no-store/)
+        .expect(200)
+    ).body.data,
+  ).toEqual([]);
+  const alt = {
+    ...route,
+    seasons: ['winter'],
+    interests: ['heritage'],
+    slug: key + '-alt',
+    segments: [{ ...segment, minutes: 10 }],
+  };
+  await b.post(path, alt).expect(200);
+  expect(
+    (
+      await request(app)
+        .get(matchUrl)
+        .expect('cache-control', /no-store/)
+        .expect(200)
+    ).body.data,
+  ).toMatchObject([{ slug: alt.slug, minutes: 10 }]);
+  expect(
+    (
+      await request(app)
+        .get(matchUrl + '&season=summer')
+        .expect(200)
+    ).body.data,
+  ).toEqual([]);
+  expect(
+    (
+      await request(app)
+        .get(matchUrl + '&season=winter&interest=heritage')
+        .expect(200)
+    ).body.data,
+  ).toMatchObject([{ slug: alt.slug, interests: ['heritage'] }]);
+  const mine = '/api/v1/me/road-reports';
+  const input = { condition: 'dangerous', note: 'Test road conditions', observed: '2025-01-02' };
+  const reportId = (
+    await person.post(mine, { ...input, draft: true, segmentId: detail.segments[0].id }).expect(200)
+  ).body.data.id;
+  await request(app)
+    .get(url + '/reports')
+    .expect(200, { data: [] });
+  const decision = '/api/v1/admin/road-reports/' + reportId + '/decision';
+  const version = async () => (await person.get(mine).expect(200)).body.data[0].updatedAt;
+  const draftPath = mine + '/' + reportId;
+  const before = await version();
+  const photos = draftPath + '/photos';
+  const image = await sharp({ create: { width: 30, height: 20, channels: 3, background: '#2e255e' } })
+    .jpeg()
+    .withMetadata()
+    .toBuffer();
+  const outsider = await verifiedMember();
+  await outsider.b.put(draftPath, { ...input, updatedAt: before }).expect(404);
+  await outsider.b.delete(draftPath).expect(404);
+  const photo = (
+    await person
+      .post(photos)
+      .field('alt', 'Road bend')
+      .field('credit', 'Test rider')
+      .attach('image', image, 'ride.jpg')
+      .expect(200)
+  ).body.data.id;
+  const photoPath = '/ride-photos/' + photo;
+  await request(app)
+    .get('/api/v1' + photoPath)
+    .expect(404);
+  await b.get('/api/v1/admin' + photoPath).expect(404);
+  await outsider.b.get('/api/v1/me' + photoPath).expect(404);
+  const ownPhoto = await person.get('/api/v1/me' + photoPath).expect(200);
+  expect((await sharp(ownPhoto.body).metadata()).exif).toBeUndefined();
+  expect(
+    (await b.get('/api/v1/admin/road-reports').expect(200)).body.data.some(
+      (r: { id: string }) => r.id === reportId,
+    ),
+  ).toBe(false);
+  await person.put(draftPath, { ...input, updatedAt: before }).expect(409);
+  await person.put(draftPath, { ...input, updatedAt: await version(), journey: [randomUUID()] }).expect(400);
+
+  const experience = {
+    bike: 'Test bike',
+    cc: 200,
+    days: 2,
+    expenses: 2000,
+    story: 'A detailed ride from the valley to the second checkpoint.',
+    problems: 'Rain',
+    lessons: 'Check the forecast',
+    observations: { fuel: 'Fuel stop closed before sunset', hindsight: 'Carry water for the climb' },
+  };
+  await person
+    .put(draftPath, {
+      ...input,
+      updatedAt: await version(),
+      experience: { ...experience, observations: { fuel: 'x'.repeat(501) } },
+    })
+    .expect(400);
+  await person.put(mine + '/' + reportId, { ...input, experience: { ...experience, days: 0 } }).expect(400);
+  const extraRoute = { ...route, name: key + ' extension', slug: key + '-extension' };
+  const extraId = (await b.post(path, extraRoute).expect(200)).body.data.id;
+  const extraUrl = '/api/v1/routes/' + extraRoute.slug;
+  const extraSegment = (await request(app).get(extraUrl).expect(200)).body.data.segments[0].id;
+  await person
+    .put(mine + '/' + reportId, {
+      ...input,
+      updatedAt: await version(),
+      journey: [detail.segments[0].id, extraSegment],
+      experience,
+      note: 'Revised test conditions',
+    })
+    .expect(200);
+  await b.get('/api/v1/admin' + photoPath).expect(200);
+  await request(app)
+    .get('/api/v1' + photoPath)
+    .expect(404);
+  await person.delete(photos + '/' + photo).expect(404);
+  await person.put(draftPath, { ...input, draft: true, updatedAt: await version() }).expect(409);
+  await person.delete(draftPath).expect(404);
+  await b.post(decision, { status: 'published', updatedAt: before }).expect(409);
+  await b.post(decision, { status: 'published', updatedAt: await version() }).expect(400);
+  await b
+    .post(decision, { status: 'published', photosReviewed: true, updatedAt: await version() })
+    .expect(200);
+  await request(app)
+    .get('/api/v1' + photoPath)
+    .expect('Content-Type', /image\/webp/)
+    .expect(200);
+  const published = (
+    await request(app)
+      .get(url + '/reports')
+      .expect(200)
+  ).body.data;
+  expect(published).toMatchObject([
+    {
+      experience,
+      photos: [{ credit: 'Test rider' }],
+      journey: [
+        { id: detail.segments[0].id, route: key },
+        { id: extraSegment, route: extraRoute.name },
+      ],
+      supportingRiders: 0,
+      outdated: true,
+      status: 'published',
+      note: 'Revised test conditions',
+    },
+  ]);
+  await person.put(mine + '/' + reportId, input).expect(404);
+  const flag = mine + '/' + reportId + '/flag';
+  const concern = { kind: 'dangerous' };
+  await person.post(flag, concern).expect(404);
+  const first = await verifiedMember();
+  for (const condition of ['dangerous', 'dangerous', 'rough']) {
+    const peer = (
+      await first.b.post(mine, { ...input, condition, segmentId: detail.segments[0].id }).expect(200)
+    ).body.data.id;
+    const v = (await first.b.get(mine).expect(200)).body.data.find((r: { id: string }) => r.id === peer);
+    await b
+      .post('/api/v1/admin/road-reports/' + peer + '/decision', {
+        status: 'published',
+        updatedAt: v.updatedAt,
+      })
+      .expect(200);
+  }
+  expect(
+    (
+      await request(app)
+        .get(url + '/reports')
+        .expect(200)
+    ).body.data.find((r: { id: string }) => r.id === reportId),
+  ).toMatchObject({ supportingRiders: 1, conflictingRiders: 1 });
+  await first.b.post(flag, concern).expect(200);
+  await first.b.post(flag, concern).expect(409);
+  expect((await first.b.post('/api/v1/me/export').expect(200)).body.data.submittedFlags).toMatchObject([
+    { reportId, kind: 'dangerous' },
+  ]);
+  expect((await person.post('/api/v1/me/export').expect(200)).body.data.submittedFlags).toEqual([]);
+  for (let i = 0; i < 2; i++) await (await verifiedMember()).b.post(flag, { kind: 'misleading' }).expect(200);
+  const queued = (await b.get('/api/v1/admin/road-reports').expect(200)).body.data.find(
+    (r: { id: string }) => r.id === reportId,
+  );
+  expect(queued).toMatchObject({ openFlags: 3, dangerFlags: 1 });
+  expect(
+    (
+      await request(app)
+        .get(url + '/reports')
+        .expect(200)
+    ).body.data[0],
+  ).not.toHaveProperty('openFlags');
+  expect((await b.get('/api/v1/admin/overview').expect(200)).body.data.flagged).toBeGreaterThan(0);
+  await b.post(decision, { status: 'published', updatedAt: published[0].updatedAt }).expect(409);
+  await b
+    .post(decision, { status: 'published', photosReviewed: true, updatedAt: queued.updatedAt })
+    .expect(200);
+  expect(
+    (await b.get('/api/v1/admin/road-reports').expect(200)).body.data.some(
+      (r: { id: string }) => r.id === reportId,
+    ),
+  ).toBe(false);
+  const inbox = '/api/v1/me/notifications';
+  expect((await first.b.get(inbox).expect(200)).body.data[0]).toMatchObject({
+    kind: 'report_flag',
+    subjectId: reportId,
+    status: 'published',
+  });
+  const notices = (await person.get(inbox).expect(200)).body.data;
+  expect(notices[0].subjectId).toBe(reportId);
+  await person.post(inbox + '/' + notices[0].id + '/read').expect(200);
+  const other = await rider(),
+    second = browser(app);
+  second.keep(
+    await second.post('/api/v1/auth/login', { email: other.email, password: PASSWORD }).expect(200),
+  );
+  await second.post(inbox + '/' + notices[0].id + '/read').expect(404);
+  expect(
+    (
+      await request(app)
+        .get(extraUrl + '/reports')
+        .expect(200)
+    ).body.data,
+  ).toEqual([]);
+  await b.put(path + '/' + extraId, { ...extraRoute, version: 1 }).expect(409);
+  await b
+    .put(path + '/' + extraId, {
+      ...extraRoute,
+      version: 1,
+      published: false,
+      segments: [{ ...segment, id: extraSegment }],
+    })
+    .expect(200);
+  await request(app)
+    .get('/api/v1' + photoPath)
+    .expect(404);
+  expect(
+    (
+      await request(app)
+        .get(url + '/reports')
+        .expect(200)
+    ).body.data.some((x: { id: string }) => x.id === reportId),
+  ).toBe(false);
+  await person
+    .post(mine, { ...input, segmentId: detail.segments[0].id, journey: [extraSegment] })
+    .expect(400);
+  await b.put(path + '/' + id, { ...route, version: 1 }).expect(409);
+  await b
+    .put(path + '/' + id, {
+      ...route,
+      version: 1,
+      segments: [{ ...segment, id: detail.segments[0].id }],
+      published: false,
+    })
+    .expect(200);
+  expect((await person.get(tripPath).expect(200)).body.data.routes).toEqual([]);
+  await person.patch(tripPath, { ...itinerary, version: 2 }).expect(409);
+  await person.delete(tripPath).expect(200);
+  const serviceId = detail.services[0].id;
+  const publicNotes = '/api/v1/services/' + serviceId + '/observations';
+  const ownNotes = '/api/v1/me/service-observations';
+  const reviewNotes = '/api/v1/admin/service-observations';
+  const note = { observed: '2026-01-01', note: 'Pump was open at noon.' };
+  await person.post(ownNotes, { ...note, serviceId, observed: '2999-01-01' }).expect(400);
+  await person.post(ownNotes, { ...note, serviceId: randomUUID() }).expect(404);
+  const noteId = (await person.post(ownNotes, { ...note, serviceId }).expect(200)).body.data.id;
+  expect((await b.get('/api/v1/admin/overview').expect(200)).body.data.serviceNotes).toBeGreaterThan(0);
+  const revision = async () => (await person.get(ownNotes).expect(200)).body.data[0].updatedAt;
+  const decisionPath = reviewNotes + '/' + noteId + '/decision';
+  const original = await revision();
+  expect((await request(app).get(publicNotes).expect(200)).body.data).toEqual([]);
+  expect((await b.get(reviewNotes).expect(200)).body.data).toContainEqual(
+    expect.objectContaining({ id: noteId, status: 'pending' }),
+  );
+  const stranger = await verifiedMember();
+  expect((await stranger.b.get(ownNotes).expect(200)).body.data).toEqual([]);
+  await stranger.b.put(ownNotes + '/' + noteId, { ...note, updatedAt: original }).expect(404);
+  await b.post(decisionPath, { status: 'correction', updatedAt: original }).expect(400);
+  await b
+    .post(decisionPath, { status: 'correction', updatedAt: original, reason: 'Specify the time of day.' })
+    .expect(200);
+  await person.put(ownNotes + '/' + noteId, { ...note, updatedAt: original }).expect(409);
+  const revised = { ...note, note: 'Fuel was available at 12 noon.' };
+  await person.put(ownNotes + '/' + noteId, { ...revised, updatedAt: await revision() }).expect(200);
+  await b.post(decisionPath, { status: 'published', updatedAt: original }).expect(409);
+  await b.post(decisionPath, { status: 'published', updatedAt: await revision() }).expect(200);
+  expect((await request(app).get(publicNotes).expect(200)).body.data).toEqual([{ id: noteId, ...revised }]);
+  expect((await person.get(inbox).expect(200)).body.data[0]).toMatchObject({
+    kind: 'service',
+    subjectId: noteId,
+    status: 'published',
+  });
+  expect((await person.post('/api/v1/me/export').expect(200)).body.data.serviceObservations).toMatchObject([
+    { id: noteId, status: 'published' },
+  ]);
+  await person.put(ownNotes + '/' + noteId, { ...note, updatedAt: await revision() }).expect(404);
+  const flagService = ownNotes + '/' + noteId + '/flag';
+  const danger = { kind: 'dangerous' };
+  await person.post(flagService, danger).expect(404);
+  await stranger.b.post(flagService, { kind: 'invalid' }).expect(400);
+  await stranger.b.post(flagService, danger).expect(200);
+  const flaggedRevision = await revision();
+  await stranger.b.post(flagService, danger).expect(409);
+  await first.b.post(flagService, { kind: 'misleading' }).expect(200);
+  await b.post(decisionPath, { status: 'published', updatedAt: flaggedRevision }).expect(409);
+  expect((await b.get(reviewNotes).expect(200)).body.data).toContainEqual(
+    expect.objectContaining({ id: noteId, openFlags: 2, dangerFlags: 1 }),
+  );
+  expect((await person.get(ownNotes).expect(200)).body.data[0]).not.toHaveProperty('openFlags');
+  expect((await request(app).get(publicNotes).expect(200)).body.data).toEqual([{ id: noteId, ...revised }]);
+  await b.post(decisionPath, { status: 'published', updatedAt: await revision() }).expect(200);
+  expect((await stranger.b.get(inbox).expect(200)).body.data[0]).toMatchObject({
+    kind: 'service_flag',
+    subjectId: noteId,
+    status: 'published',
+  });
+  expect(
+    (await stranger.b.post('/api/v1/me/export').expect(200)).body.data.submittedServiceFlags,
+  ).toMatchObject([{ observationId: noteId, kind: 'dangerous', resolvedAt: expect.any(String) }]);
+  await b.post(decisionPath, { status: 'published', updatedAt: await revision() }).expect(409);
+  const delivery = '/api/v1/me/inbox-preferences';
+  const defaults = { roadFlags: true, serviceFlags: true };
+  const chosen = { ...defaults, serviceFlags: false };
+  await request(app).get(delivery).expect(401);
+  await stranger.b.get(delivery).expect(200, { data: defaults });
+  await stranger.b.put(delivery, { ...chosen, security: false }).expect(400);
+  await stranger.b.put(delivery, chosen).expect(200, { data: chosen });
+  await stranger.b.get(delivery).expect(200, { data: chosen });
+  await person.get(delivery).expect(200, { data: defaults });
+  expect((await stranger.b.post('/api/v1/me/export').expect(200)).body.data.notificationPreferences).toEqual([
+    chosen,
+  ]);
+  const oldInbox = (await stranger.b.get(inbox).expect(200)).body.data;
+  await stranger.b.post(flagService, danger).expect(200);
+  await b
+    .post(decisionPath, {
+      status: 'correction',
+      reason: 'Recheck the posted hours.',
+      updatedAt: await revision(),
+    })
+    .expect(200);
+  expect((await request(app).get(publicNotes).expect(200)).body.data).toEqual([]);
+  expect((await stranger.b.get(inbox).expect(200)).body.data).toEqual(oldInbox);
+  await stranger.b.put(delivery, defaults).expect(200);
+  await stranger.b.post(flagService, danger).expect(404);
+  await person.put(ownNotes + '/' + noteId, { ...revised, updatedAt: await revision() }).expect(200);
+  await b.post(decisionPath, { status: 'published', updatedAt: await revision() }).expect(200);
+  await b.delete(services + '/' + serviceId).expect(200);
+  expect((await request(app).get(publicNotes).expect(200)).body.data).toEqual([]);
+  await request(app).get(url).expect(404);
+});
+
+async function verifiedMember() {
+  const u = await rider();
+  await request(app)
+    .post('/api/v1/auth/email/verify')
+    .send({ token: tokenFrom(mails, u.email, '/verify-email') })
+    .expect(200);
+  const b = browser(app);
+  b.keep(await b.post('/api/v1/auth/login', { email: u.email, password: PASSWORD }).expect(200));
+  const username = 'test_' + randomUUID().slice(0, 8);
+  await db.update(users).set({ username }).where(eq(users.id, u.id));
+  return { b, username };
+}
+
+it('isolates private trips and notes, requires consent, rejects lost updates and revokes editors', async () => {
+  const owner = await verifiedMember(),
+    editor = await verifiedMember();
+  const path = '/api/v1/me/trips';
+  const form = {
+    name: 'Test trip',
+    start: '2027-02-01',
+    end: '2027-02-02',
+    plan: { motorcycle: 'Test', notes: '', budget: 1200, stops: [], checklist: [], costs: [] },
+  };
+  await owner.b
+    .post(path, { ...form, plan: { ...form.plan, fuel: { km: 50, efficiency: 0, price: 150, litres: 10 } } })
+    .expect(400);
+  await owner.b
+    .post(path, {
+      ...form,
+      plan: { ...form.plan, costs: [{ name: 'Item', planned: 20, spent: 5, category: 'invalid' }] },
+    })
+    .expect(400);
+  const url = path + '/' + (await owner.b.post(path, form).expect(200)).body.data.id;
+  await editor.b.get(url).expect(404);
+  await owner.b.put(url + '/my-notes', { note: 'Private journal' }).expect(200);
+  await owner.b.post(url + '/invitations', { username: editor.username, role: 'editor' }).expect(200);
+  await editor.b.get(url).expect(404);
+  await editor.b.post(url + '/accept').expect(200);
+  const trip = (await editor.b.get(url).expect(200)).body.data;
+  expect(trip.privateNote).toBe('');
+  await editor.b.patch(url, { ...form, version: 1, name: 'Shared trip' }).expect(200);
+  await owner.b.patch(url, { ...form, version: 1 }).expect(409);
+  const current = (await owner.b.get(url).expect(200)).body.data;
+  expect(current.privateNote).toBe('Private journal');
+  await owner.b
+    .delete(url + '/members/' + current.members.find((m: { role: string }) => m.role === 'editor').id)
+    .expect(200);
+  await editor.b.get(url).expect(404);
+  await owner.b.delete(url).expect(200);
+});
+it('enforces event capacity during concurrent joins, promotes the waitlist and rechecks organizer status', async () => {
+  const owner = await verifiedMember(),
+    a = await verifiedMember(),
+    b = await verifiedMember();
+  const reviewer = await admin();
+  const mine = '/api/v1/me/events';
+  const event = {
+    name: 'Event',
+    meeting: 'Meeting point',
+    description: 'Test description',
+    starts: new Date(Date.now() + 86400000).toISOString(),
+    capacity: 1,
+    private: false,
+    approval: false,
+  };
+  await owner.b.post(mine, event).expect(403);
+  const claim = await owner.b
+    .post('/api/v1/me/verification-claims', {
+      kind: 'organizer',
+      evidence: 'Example of event organizing work',
+    })
+    .expect(200);
+  const review = '/api/v1/admin/verification-claims/' + claim.body.data.id + '/decision';
+  await reviewer.b.post(review, { status: 'approved' }).expect(200);
+  const slug = 'event-' + randomUUID();
+  async function checkpoint(suffix: string) {
+    const result = await reviewer.b
+      .post('/api/v1/admin/destinations', {
+        name: slug + suffix,
+        slug: slug + suffix,
+        province: 'Bagmati',
+        district: 'Kathmandu',
+        locality: 'Kathmandu',
+        description: 'Event route checkpoint',
+        latitude: 27.7,
+        longitude: 85.3 + Number(suffix) / 100,
+        facts: [],
+        imageId: null,
+        published: true,
+      })
+      .expect(200);
+    return result.body.data.id as string;
+  }
+  const origin = await checkpoint('0');
+  const end = await checkpoint('1');
+  const routeBody = {
+    slug,
+    name: slug,
+    difficulty: 'easy',
+    season: null,
+    published: false,
+    segments: [
+      {
+        origin,
+        end,
+        km: 2,
+        minutes: 20,
+        surface: 'Paved',
+        track: [
+          [85.3, 27.7],
+          [85.31, 27.7],
+        ],
+      },
+    ],
+  };
+  const routePath = '/api/v1/admin/routes';
+  const routeId = (await reviewer.b.post(routePath, routeBody).expect(200)).body.data.id;
+  await owner.b.post(mine, { ...event, routeId }).expect(404);
+  await reviewer.b.put(routePath + '/' + routeId, { ...routeBody, published: true, version: 1 }).expect(200);
+  const url = mine + '/' + (await owner.b.post(mine, { ...event, routeId }).expect(200)).body.data.id;
+  await owner.b.post(url + '/status', { action: 'publish' }).expect(200);
+  const listed = await request(app).get('/api/v1/events').expect(200);
+  const publishedEvent = listed.body.data.find((entry: { id: string }) => url.endsWith('/' + entry.id));
+  expect(publishedEvent.route).toEqual({ slug, name: slug });
+  const choices = await request(app).get('/api/v1/routes').query({ q: slug.toUpperCase() }).expect(200);
+  expect(choices.body.data.map((choice: { id: string }) => choice.id)).toEqual([routeId]);
+  await reviewer.b.put(routePath + '/' + routeId, { ...routeBody, version: 2 }).expect(200);
+  const retired = await request(app).get('/api/v1/events').expect(200);
+  const activeEvent = retired.body.data.find((entry: { id: string }) => entry.id === publishedEvent.id);
+  expect(activeEvent.route).toBeNull();
+
+  await Promise.all([a, b].map((x) => x.b.post(url + '/participation', { action: 'join' }).expect(200)));
+  const roster = (await owner.b.get(url + '/participants').expect(200)).body.data;
+  expect(roster.map((r: { status: string }) => r.status).sort()).toEqual(['approved', 'waitlisted']);
+  const first = (await a.b.get(mine)).body.data[0].joined === 'approved' ? a : b;
+  await first.b.put(url + '/route', { routeId: null }).expect(404);
+  await owner.b.put(url + '/route', { routeId }).expect(404);
+  await owner.b.put(url + '/route', { routeId: null }).expect(200);
+  const inbox = await first.b.get('/api/v1/me/notifications').expect(200);
+  expect(inbox.body.data).toEqual(
+    expect.arrayContaining([expect.objectContaining({ kind: 'event', status: 'route-changed' })]),
+  );
+  await first.b.post(url + '/participation', { action: 'leave' }).expect(200);
+  const next = first === a ? b : a;
+  expect((await next.b.get(mine)).body.data[0].joined).toBe('approved');
+  await reviewer.b.post(review, { status: 'suspended', reason: 'Eligibility changed' }).expect(200);
+  await owner.b.post(url + '/status', { action: 'cancel' }).expect(403);
+  await reviewer.b
+    .post(url.replace('/me/', '/admin/') + '/cancel', { reason: 'Test event cancelled' })
+    .expect(200);
+});
+it('reviews suggestions before publication and saves places privately', async () => {
+  const rider = await verifiedMember(),
+    reviewer = await admin();
+  const id = (
+    await rider.b
+      .post('/api/v1/me/place-suggestions', {
+        name: 'Test lookout',
+        description: 'An example lookout',
+        category: 'viewpoint',
+        latitude: 27.71,
+        longitude: 85.31,
+        source: 'Test',
+        confirmed: '2025-01-01',
+      })
+      .expect(200)
+  ).body.data.id;
+  await request(app)
+    .get('/api/v1/places/' + id)
+    .expect(404);
+  await reviewer.b.post('/api/v1/admin/places/' + id + '/publish').expect(200);
+  await request(app)
+    .get('/api/v1/places/' + id)
+    .expect(200);
+  const saved = '/api/v1/me/saved';
+  await rider.b.put(saved + '/place/' + id).expect(200);
+  expect((await rider.b.get(saved)).body.data).toMatchObject([{ id }]);
+  await rider.b.delete(saved + '/place/' + id).expect(200);
+});
+
+it('requires an independent expert for safety guides, invalidates edits, and keeps draft content private', async () => {
+  const reviewer = await verifiedMember(),
+    staff = await admin();
+  const path = '/api/v1/admin/content/guide';
+  const slug = 'guide-' + randomUUID();
+  const body = {
+    field: 'mechanical',
+    slug,
+    title: 'Test guide',
+    body: 'Test content only',
+    source: 'Test citation',
+    starts: null,
+    expires: null,
+    position: 0,
+  };
+  const id = (await staff.b.post(path, body).expect(200)).body.data.id;
+  const publish = path + '/' + id + '/status';
+  const read = '/api/v1/content/' + slug;
+  await request(app).get(read).expect(404);
+  await staff.b.post(publish, { status: 'published', version: 1 }).expect(409);
+  const review = '/api/v1/me/guide-reviews/' + id;
+  await reviewer.b.post(review, { version: 1 }).expect(404);
+  const claim = await reviewer.b
+    .post('/api/v1/me/verification-claims', {
+      kind: 'mechanical',
+      evidence: 'Test application qualification',
+    })
+    .expect(200);
+  const decide = '/api/v1/admin/verification-claims/' + claim.body.data.id + '/decision';
+  await staff.b.post(decide, { status: 'approved' }).expect(200);
+  await reviewer.b.post(review, { version: 1 }).expect(200);
+  await staff.b.post(publish, { status: 'published', version: 1 }).expect(200);
+  await request(app).get(read).expect(200);
+  await staff.b.post(decide, { status: 'suspended', reason: 'Test suspension' }).expect(200);
+  await request(app).get(read).expect(404);
+  await staff.b.post(path, { ...body, id, version: 2, body: 'Modified test guide' }).expect(200);
+  await staff.b.post(publish, { status: 'published', version: 3 }).expect(409);
+});
+it('keeps private emergency contacts isolated and allows export and withdrawal', async () => {
+  const one = await verifiedMember(),
+    other = await verifiedMember();
+  const mine = '/api/v1/me/';
+  const contacts = [{ name: 'Test contact', phone: '+977 123456789' }];
+  await one.b.put(mine + 'emergency-contacts', { contacts }).expect(200);
+  await other.b.get(mine + 'emergency-contacts').expect(200, { data: [] });
+  const exported = await one.b.post(mine + 'export').expect(200);
+  expect(exported.body.data.emergencyContacts).toEqual(contacts);
+  expect(JSON.stringify(exported.body)).not.toContain('passwordHash');
+  const url = mine + 'deletion-request';
+  const date = (await one.b.post(url).expect(200)).body.data.earliest;
+  expect(Date.parse(date)).toBeGreaterThan(Date.now() + 29 * 86400000);
+  await one.b.delete(url).expect(200, { data: { earliest: null } });
+});
+it('sends contact messages only to the authorized staff inbox', async () => {
+  const message = { email: uniqueEmail('contact'), message: 'Test message for the staff inbox' };
+  const id = (await request(app).post('/api/v1/contact').send(message).expect(200)).body.data.id;
+  const path = '/api/v1/admin/contact';
+  await request(app)
+    .get(path + '?status=new')
+    .expect(401);
+  const { b } = await admin();
+  const list = await b.get(path + '?status=new').expect(200);
+  expect(list.body.data[0]).toMatchObject({ ...message, id });
+  await b.put(path + '/' + id, { status: 'done' }).expect(200);
+});
+
+it('scopes the overview to staff permissions and disables caching', async () => {
+  const path = '/api/v1/admin/overview';
+  await request(app).get(path).expect(401);
+  const m = await moderator();
+  const res = await m.b.get(path).expect(200);
+  expect(res.headers['cache-control']).toContain('no-store');
+  expect(res.body.data).toHaveProperty('reports');
+  expect(res.body.data).not.toHaveProperty('messages');
+  const a = await admin();
+  expect((await a.b.get(path).expect(200)).body.data).toHaveProperty('messages');
+});
+
+it('requires route management and serializes competing ranking updates', async () => {
+  const path = '/api/v1/admin/route-ranking';
+  await request(app).get(path).expect(401);
+  const { b } = await admin();
+  const rules = (await b.get(path).expect(200)).body.data;
+  await b.put(path, { ...rules, weights: { ...rules.weights, time: 99 } }).expect(400);
+  const results = await Promise.all([b.put(path, rules), b.put(path, rules)]);
+  expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
+  expect((await b.get(path).expect(200)).body.data.version).toBe(rules.version + 1);
+});
+
+it('keeps route preferences private, opt-in, validated, exportable and removable', async () => {
+  const one = await verifiedMember(),
+    other = await verifiedMember();
+  const path = '/api/v1/me/route-preferences';
+  const settings = { days: 2, hours: 4, km: 100, interest: 'heritage', experience: 'moderate' };
+  await request(app).get(path).expect(401);
+  await one.b.put(path, { ...settings, days: 0 }).expect(400);
+  await one.b.put(path, settings).expect(200);
+  await other.b.get(path).expect(200, { data: null });
+  await one.b
+    .get(path)
+    .expect('cache-control', /no-store/)
+    .expect(200, { data: settings });
+  expect((await one.b.post('/api/v1/me/export').expect(200)).body.data.routePreferences).toEqual([
+    { preferences: settings },
+  ]);
+  await one.b.delete(path).expect(200);
+  await one.b.get(path).expect(200, { data: null });
 });

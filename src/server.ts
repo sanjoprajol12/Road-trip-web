@@ -18,6 +18,7 @@ await ensureEmailQueue(queue);
 
 const app = createApp({
   database,
+  mediaRoot: env.NODE_ENV === 'production' ? undefined : 'storage/media',
   logger,
   allowedOrigins: [env.APP_URL, env.ADMIN_URL],
   rateLimitPerMinute: env.RATE_LIMIT_PER_MINUTE,
@@ -30,7 +31,10 @@ const app = createApp({
   breachCheck: env.BREACHED_PASSWORD_CHECK
     ? pwnedPasswordsCheck(fetch, (err) => logger.warn({ err }, 'breached-password check unavailable'))
     : undefined,
+  riderEmailVerification: env.RIDER_EMAIL_VERIFICATION_MODE,
 });
+if (env.RIDER_EMAIL_VERIFICATION_MODE === 'local-demo')
+  logger.warn('Rider email verification is waived for a local demonstration (RIDER_EMAIL_VERIFICATION_MODE)');
 
 const server = app.listen(env.PORT, () => logger.info({ port: env.PORT }, 'API listening'));
 

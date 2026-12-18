@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Session 23: S1.4-P3 Email Confirmation</title>
+<style>
+  :root { --page:#ffffff; --surface:#f5f6f7; --line:#e1e4e8; --ink:#16181b; --muted:#575c63; --success:#2f6b3d; --warning:#8a5a00; --danger:#b42318; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--page); color:var(--ink); font:16px/1.55 system-ui, sans-serif; }
+  main { max-width:56rem; margin:0 auto; padding:32px 16px 64px; }
+  h1 { font-size:2rem; line-height:1.15; margin:0 0 4px; }
+  h2 { font-size:1.25rem; margin:40px 0 12px; padding-top:16px; border-top:1px solid var(--line); }
+  .meta { color:var(--muted); margin:0 0 24px; }
+  table { width:100%; border-collapse:collapse; font-size:.9375rem; }
+  th, td { text-align:left; vertical-align:top; padding:8px 12px; border-bottom:1px solid var(--line); }
+  th { font-size:.75rem; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); background:var(--surface); }
+  code { font-size:.875em; overflow-wrap:anywhere; }
+  .ok { color:var(--success); font-weight:600; }
+  .warn { color:var(--warning); font-weight:600; }
+  ul, ol { padding-left:20px; }
+  @media (max-width: 640px) { table, thead, tbody, tr, th, td { display:block; } thead { display:none; } td { border:0; padding:4px 12px; } tr { border-bottom:1px solid var(--line); padding:8px 0; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Session 23: S1.4-P3 Email Confirmation</h1>
+  <p class="meta">My Ride Nepal (Node rebuild) · <time datetime="2026-12-03">3 December 2026</time> · part S1.4-P3 · status: READY FOR OWNER VERIFICATION · frontend, backend E2E script and documents · no Docker, no Git activity · approved by the owner ("S1.4-P3")</p>
+
+  <h2>Outcome</h2>
+  <ul>
+    <li><b>/verify-email</b>, the page the confirmation email links to. The token in the link's fragment follows B9: <code>main.tsx</code> imports the capture first, so the token leaves the address bar before the router exists; it is held in module memory, then in a ref, and sent once, in the body of <code>POST /auth/email/verify</code>. The page waits until the session is known (a signed-in rider's request needs its CSRF token); a <code>sent</code> ref keeps it to one request under React StrictMode (a mutation check, removing the guard, made the StrictMode test fail with two requests; restored).</li>
+    <li>States: confirming; confirmed (home link, or "Sign in" for a guest); a used, expired or superseded link ("This link cannot be used", links last 24 hours); the page opened without a link; the server unreachable. A signed-in, unconfirmed rider gets "Send a new link" there; a guest gets "Sign in to ask for a new link" (back to this page after signing in). When the confirming rider is signed in here, the API rotates the session and the page reads it again.</li>
+    <li><b>Banner for unconfirmed riders</b> (G2, D2) on every page under the header while a signed-in rider's email is not confirmed: they can read but not post or change anything, the address the link went to (shown only to them), and "Send a new link" (the previous link stops working), with the result announced beside the button. It disappears once confirmed.</li>
+    <li>Catalogue messages for the API's <code>invalid_token</code>, <code>email_unconfirmed</code> and <code>account_suspended</code> refusals (used when the account screens add write actions).</li>
+  </ul>
+
+  <h2>Also changed in this part</h2>
+  <ul>
+    <li><b>Sign-in and sign-up forms:</b> they now show the loading state until the session is known, instead of the form flashing before "You are already signed in". Found because a browser test (below) hit that moment.</li>
+    <li><b>P4's sign-in test (test fix):</b> in Firefox it navigated straight after pressing "Sign out", which cut the sign-out request off; the rider was still signed in and the form was replaced while the test typed (timeout). It now waits for sign-out to finish, as the header test does.</li>
+  </ul>
+
+  <h2>Files</h2>
+  <ul>
+    <li>Frontend, added: <code>src/app/capture-link-token.ts</code>, <code>src/features/account/link-token.ts</code> and <code>link-token.test.ts</code> (copied from the admin, paths adapted, TD-01), <code>VerifyEmail.tsx</code>, <code>UnconfirmedBanner.tsx</code>, <code>src/pages/verify-email/VerifyEmailPage.tsx</code> and its test, <code>e2e/verify-email.spec.ts</code>.</li>
+    <li>Frontend, modified: <code>src/main.tsx</code> (capture first), <code>src/app/routes.tsx</code>, <code>src/i18n/en.ts</code>, <code>src/features/account/session.ts</code> (verify, resend), <code>src/layouts/SiteLayout.tsx</code> (banner), <code>SignInForm.tsx</code> and <code>SignUpForm.tsx</code> (loading state), <code>e2e/fixtures.ts</code>, <code>e2e/sign-in.spec.ts</code> (wait for sign-out).</li>
+    <li>Backend: <code>scripts/e2e-rider-fixtures.ts</code> (an <code>unconfirmed</code> rider), <code>docs/architecture/REQUIREMENTS_INVENTORY.md</code> (J2, G2), this report. No API or database change.</li>
+  </ul>
+
+  <h2>Verification</h2>
+  <table>
+    <thead><tr><th>Check</th><th>Result</th></tr></thead>
+    <tbody>
+      <tr><td>Component tests (11): link token (removed, held, handed over once, malformed and other pages); verify page (one request under StrictMode with the CSRF token and the session read again, the token nowhere in the page; a guest confirming; a refused link with sign-in for a guest; a new link for a signed-in unconfirmed rider; no link and no request; server unreachable); banner (text, new link, rate limit; hidden for confirmed riders and guests)</td><td class="ok">11 passed; frontend total 38</td></tr>
+      <tr><td>Frontend <code>npm run check</code></td><td class="ok">passed (38 tests, build); 0 vulnerabilities</td></tr>
+      <tr><td>Backend <code>npm run check</code></td><td class="ok">passed (172 tests, build); 0 vulnerabilities</td></tr>
+      <tr><td><b>Browser tests, run locally</b> (no Docker; Chromium, Firefox, mobile): an unconfirmed fixture rider signed in, the banner (axe, 360 px), "Send a new link", the real email from Mailpit, the link opened, the address bar cleaned before the router, confirmed, banner gone, B9 leak checks (storage, page, console, every URL; the token only in the body of the one verify request), the same link then refused; the page without a link sends nothing</td><td>first run: the refusal step failed in all three, a test assumption (opening the same link from the same page only changes the fragment, so browsers do not reload; fixed by leaving the page first); the verify spec then passed 6 of 6. A session restart interrupted the next full run; the run after that: 33 passed, 1 failed (the P4 Firefox sign-out race above), 2 skipped. <b>Clean full run after both fixes: 34 passed, 2 skipped by design</b>; fixture file deleted after every run</td></tr>
+      <tr><td>WebKit; CI</td><td class="warn">CI only; pending (needs the updated fixture script on the backend's <code>develop</code>)</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Known issues</h2>
+  <ul>
+    <li>The banner appears once the session has loaded, so it can move the page down a little on arrival (DESIGN_SYSTEM §7 asks notice bars not to shift layout after load); acceptable for a state that lasts until the email is confirmed, open to change.</li>
+    <li>"Forgot your password?" still leads to the not-found page until P5. Decisions 3–5 open; ISSUE-001, ISSUE-002 open; S1.3b awaiting closure.</li>
+  </ul>
+
+  <h2>Owner verification</h2>
+  <ol>
+    <li>Sign up with a new address (or sign in as an unconfirmed rider): the banner says what you cannot do yet; press "Send a new link".</li>
+    <li>Open the link from Mailpit: the address bar shows <code>/verify-email</code> without the token; "Email address confirmed"; the banner is gone.</li>
+    <li>Open the same link again: "This link cannot be used".</li>
+  </ol>
+
+  <h2>Next part</h2>
+  <p>S1.4-P5: Forgot and reset password. Status: NOT STARTED, waiting for the owner.</p>
+</main>
+</body>
+</html>

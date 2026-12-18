@@ -1,0 +1,7 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Session 29 · Offline maps and fuel</title><style>body{font:17px/1.6 system-ui;max-width:48rem;margin:3rem auto;padding:0 1rem;color:#172739}</style>
+<main><h1>Offline maps and fuel planning</h1><p>17 December 2026 · Local verification · Owner acceptance pending</p>
+<p>Backend src/modules/trips and both generated clients support optional fuel inputs. Frontend src/pages/trips and public/ride-pack use unique saved segment distances, rider assumptions and encrypted offline copies. Only recorded sections have lines. Checkpoint services include sources and confirmation dates.</p>
+<h2>PASS</h2><p>npm run typecheck, npm run lint, npm run format:check and npm run build passed in all repositories. Both demo exclusion checks passed. npm test passed 209 backend, 142 rider and 151 admin cases.</p>
+<p>With E2E_TRIP_ROUTE=1 for npm run e2e:rider-fixtures and npm run test:e2e -- trips.spec.ts, Chromium, Firefox and mobile emulation confirmed stale route replacement protection, offline reload, service age, missing geometry and fuel arithmetic. Firefox passed after ending the changed-route interception before disconnecting. Screenshots disabled for private trips.</p>
+<h2>Remaining work</h2><p>NOT TESTED at the 250,000 point limit or on physical devices. WebKit remains blocked by host libraries. No live navigation. Next work covers category totals, fuel gaps and route recommendations. SMTP deferred.</p></main></html>

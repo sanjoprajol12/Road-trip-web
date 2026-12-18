@@ -81,9 +81,10 @@ Status (2026-11-29, session 18): **implemented and tested locally, uncommitted, 
 - C3 E2E: invite, change roles, suspend and reinstate a rider, create and edit a role, the last-administrator refusal shown; confirmations name the item and the consequence.
 - C4 As B6–B8. Tables stack on phones.
 
-## S1.4 Public website: rider accounts (planned)
+## S1.4 Public website: rider accounts (implemented; browser regression pending)
 
 - D1 E2E: sign-up → confirmation from Mailpit → sign-in; resend; forgot and reset; profile save (username uniqueness error shown on the field); sessions list and "sign out other devices"; login activity.
+  P6–P9 component evidence: `AccountPage.test.tsx`, `ChangePassword.test.tsx`, `RiderDevices.test.tsx` and `RiderLoginActivity.test.tsx` passed. `profile.spec.ts` and `account-security.spec.ts` were discovered in four projects; execution pending. Development reset email delivery is deferred.
 - D2 Unconfirmed riders see a banner and cannot use write actions (G2); the generic sign-up answer never reveals whether an email exists.
 - D3 As B6–B8.
 

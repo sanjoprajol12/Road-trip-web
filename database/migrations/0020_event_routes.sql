@@ -1,0 +1,2 @@
+ALTER TABLE "events" ADD COLUMN "route_id" uuid;--> statement-breakpoint
+ALTER TABLE "events" ADD CONSTRAINT "events_route_id_routes_id_fk" FOREIGN KEY ("route_id") REFERENCES "public"."routes"("id") ON DELETE set null ON UPDATE no action;

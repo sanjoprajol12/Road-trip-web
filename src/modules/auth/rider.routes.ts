@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { AppError, NotFoundError } from '../../common/errors.js';
 import type { AppContext } from '../../context.js';
 import type { ApiRegistry } from '../../http/api.js';
+import { readSettings } from '../settings/settings.js';
 import { loginEvents, riderSessions, users } from './auth.tables.js';
 import { authLimiters } from './limits.js';
 import { LOCALES, mailText, type Locale } from './messages.js';
@@ -46,6 +47,11 @@ const sessionState = z
 const accepted = z
   .object({ data: z.object({ status: z.literal('check_email') }) })
   .meta({ id: 'CheckEmail' });
+// `sign_in_now` only in the local demo mode (RIDER_EMAIL_VERIFICATION_MODE): no confirmation email is sent.
+const registerAccepted = z
+  .object({ data: z.object({ status: z.enum(['check_email', 'sign_in_now']) }) })
+  .meta({ id: 'RegisterAccepted' });
+const checkEmail = { data: { status: 'check_email' as const } };
 const done = z.object({ data: z.object({ status: z.literal('ok') }) }).meta({ id: 'Ok' });
 const csrfOnly = z.object({ data: z.object({ csrfToken: z.string() }) }).meta({ id: 'CsrfToken' });
 const profile = z
@@ -59,6 +65,18 @@ const profile = z
     }),
   })
   .meta({ id: 'RiderProfile' });
+const publicProfile = z
+  .object({
+    data: z.object({
+      displayName: z.string(),
+      username: z.string(),
+      homeCity: z.string().nullable(),
+      bio: z.string().nullable(),
+      joinedMonth: z.string().regex(/^\d{4}-\d{2}$/),
+    }),
+  })
+  .meta({ id: 'PublicRiderProfile' });
+const usernameFormat = /^[a-z0-9_]{3,30}$/;
 const sessionsList = z
   .object({
     data: z.array(
@@ -85,7 +103,6 @@ const riderOut = (u: UserRow) => ({
   locale: u.locale as Locale,
 });
 const ok = { data: { status: 'ok' as const } };
-const checkEmail = { data: { status: 'check_email' as const } };
 
 export function registerRiderAuth(api: ApiRegistry, ctx: AppContext) {
   const { db } = ctx.database;
@@ -96,6 +113,9 @@ export function registerRiderAuth(api: ApiRegistry, ctx: AppContext) {
   const link = (path: string, token: string) => `${ctx.appUrl}${path}#token=${encodeURIComponent(token)}`;
   const mail = (to: string, m: { subject: string; text: string }) => ctx.sendMail({ to, ...m });
   const loadUser = async (id: string) => (await db.select().from(users).where(eq(users.id, id)))[0]!;
+  const demo = ctx.riderEmailVerification === 'local-demo';
+  // One answer for new and existing emails in either mode, so registration never reveals an account (J2).
+  const registered = { data: { status: demo ? ('sign_in_now' as const) : ('check_email' as const) } };
 
   api.route({
     method: 'get',
@@ -126,8 +146,15 @@ export function registerRiderAuth(api: ApiRegistry, ctx: AppContext) {
       password: z.string().max(1024),
       locale: z.enum(LOCALES as [Locale, ...Locale[]]).default('en'),
     }),
-    response: { status: 202, description: 'Check your email', schema: accepted },
+    response: {
+      status: 202,
+      description: 'Check your email, or sign in (local demo)',
+      schema: registerAccepted,
+    },
     handler: async ({ body }) => {
+      if (!(await readSettings(db, 'registration')).open) {
+        throw new AppError(403, 'registration_closed', 'Registration is currently closed.');
+      }
       await acceptNewPassword(ctx, body.password);
       // Hash in both branches, so the answer takes the same time whether or not the account exists.
       const passwordHash = await hashPassword(body.password);
@@ -138,7 +165,7 @@ export function registerRiderAuth(api: ApiRegistry, ctx: AppContext) {
           existing.email,
           mailText(existing.locale as Locale, 'alreadyRegistered', link('/reset-password', token)),
         );
-        return checkEmail;
+        return registered;
       }
       const token = await db.transaction(async (tx) => {
         const [u] = await tx
@@ -147,10 +174,11 @@ export function registerRiderAuth(api: ApiRegistry, ctx: AppContext) {
           .onConflictDoNothing()
           .returning();
         if (!u) return null; // registered concurrently: same answer
-        return issueToken(tx, 'rider', u.id, 'email_verify');
+        // Local demo: no confirmation link; the account stays unconfirmed (email_verified_at null).
+        return demo ? null : issueToken(tx, 'rider', u.id, 'email_verify');
       });
       if (token) await mail(body.email, mailText(body.locale, 'verifyEmail', link('/verify-email', token)));
-      return checkEmail;
+      return registered;
     },
   });
 
@@ -269,7 +297,7 @@ export function registerRiderAuth(api: ApiRegistry, ctx: AppContext) {
     access: 'public',
     tag: 'Rider auth',
     summary: 'Choose a new password with a reset token (single use, 30 minutes). Every session ends',
-    before: [recoveryLimit],
+    before: [limit.tokenLink('rider-reset')],
     body: z.object({ token: z.string().min(10).max(200), password: z.string().max(1024) }),
     response: { description: 'Password changed', schema: done },
     handler: async ({ body, req, res }) => {
@@ -433,6 +461,31 @@ export function registerRiderAuth(api: ApiRegistry, ctx: AppContext) {
 
   api.route({
     method: 'get',
+    path: '/api/v1/riders/:username',
+    access: 'public',
+    tag: 'Rider account',
+    summary: 'Public profile of an active rider',
+    params: z.object({ username: z.string() }),
+    response: { description: 'Public rider profile', schema: publicProfile },
+    handler: async ({ params }) => {
+      if (!usernameFormat.test(params.username)) throw new NotFoundError();
+      const [user] = await db
+        .select({
+          displayName: users.displayName,
+          homeCity: users.homeCity,
+          bio: users.bio,
+          joinedMonth: sql<string>`to_char(${users.createdAt} AT TIME ZONE 'Asia/Kathmandu', 'YYYY-MM')`,
+        })
+        .from(users)
+        .where(and(eq(users.username, params.username), eq(users.status, 'active')))
+        .limit(1);
+      if (!user) throw new NotFoundError();
+      return { data: { ...user, username: params.username } };
+    },
+  });
+
+  api.route({
+    method: 'get',
     path: '/api/v1/me/profile',
     access: 'rider',
     tag: 'Rider account',
@@ -447,16 +500,15 @@ export function registerRiderAuth(api: ApiRegistry, ctx: AppContext) {
   api.route({
     method: 'patch',
     path: '/api/v1/me/profile',
-    access: 'rider',
+    // G2 (ISSUE-004, owner 2026-12-04): the profile becomes public (S1.5), so only a confirmed, active rider
+    // may change it. Reading it stays open to every signed-in rider.
+    access: 'rider-write',
     tag: 'Rider account',
     summary: 'Update the profile (J3). The email is never shown publicly',
     body: z
       .object({
         displayName: z.string().trim().min(2).max(60),
-        username: z
-          .string()
-          .regex(/^[a-z0-9_]{3,30}$/, 'Use 3–30 lower-case letters, digits or _.')
-          .nullable(),
+        username: z.string().regex(usernameFormat, 'Use 3–30 lower-case letters, digits or _.').nullable(),
         homeCity: z.string().trim().max(80).nullable(),
         bio: z.string().trim().max(500).nullable(),
         locale: z.enum(LOCALES as [Locale, ...Locale[]]),

@@ -1,8 +1,24 @@
 # Implementation Roadmap
 
+18 December 2026 · S6 includes standalone dated service observations with owner revisions, independent staff review, priority flags, outcome notifications and account export.
+
+17 December 2026 · S6 now includes private drafts, multi-route journeys and moderated photos. MRN-16 supports opt-in saved preferences. See the [release checks](../RELEASE_READINESS.md).
+
 Status: **approved** (2026-11-27). The owner answered Q-01, Q-02, Q-20 and Q-22 and approved the architecture; Phase 3 is in progress. Revised on approval: dependency verification added to Phase 3 (done, TD-24), and a legacy-data stage S16 added (Q-20).
 
 **Order:** each stage depends only on earlier ones. Each stage is a vertical slice: database, API, admin screens and public screens together (TD-02). No time estimates are given: they would be guesses. Sizes are relative (S/M/L/XL).
+
+## Current implementation · 17 December 2026
+
+The [local acceptance checkpoint](acceptance/S2-S16-checkpoint.md) supersedes earlier implementation snapshots below. It separates the tested portions of S1–S16 from outstanding delivery and release gates. The demo remains a separate preview. R1 has a PostgreSQL implementation and cross-instance tests. Staff MFA landed with S1. S16 has a schema inventory only. F3 now supports whole routes, individual stretches and checkpoints, with route summaries, recorded tracks and checkpoint services in F19. MRN-20 includes optional fuel assumptions, cost, range, category totals and planned and actual balances. E4 uses distances between checkpoints with recent fuel listings.
+
+### 17 December · Recommendation and moderation follow-up
+
+MRN-16 now has version 1 route ranking. C17 adds road report flags and independent decisions. MRN-34 adds a permission-filtered staff overview. See the [acceptance checkpoint](acceptance/S2-S16-checkpoint.md) for remaining scope. Local database migration 0014 adds flags.
+
+### 17 December · Seasonal recommendations and community experiences
+
+Migration 0015 adds editorial route tags, restrictions, append-only ranking versions and optional ride narratives. The staff overview compares seven-day report intake. Local recovery and remaining launch dependencies are recorded in the [release review](../RELEASE_READINESS.md).
 
 ## How every stage runs (the brief's per-feature workflow)
 
@@ -71,14 +87,18 @@ Status: **approved** (2026-11-27). The owner answered Q-01, Q-02, Q-20 and Q-22 
 
 ## Phase 5–7: Product stages (vertical slices)
 
+**S1.4 checkpoint (2026-12-03):** P5 email delivery deferred by the owner. P6–P9 private profile, password change, devices and sign-in activity are implemented. P10 browser regression and CI evidence remain open.
+
 | Stage | Scope (inventory rows) | Needs answers | Size |
 |---|---|---|---|
 | **S1 Identity and access** | J2–J4, G1, G2, G3, G4, G15, G16, G18, G20, SA-1…SA-11, P1–P11, login activity, sessions; admin: sign-in, staff, roles, riders, audit log; frontend: sign-up, sign-in, reset, account, profile, sessions | Q-02, Q-17, Q-27 (decided 2026-11-29) | XL |
 |  | **Mandatory gates (owner, 2026-11-29):** (1) the staff MFA first-enrolment remediation (`STAFF_MFA_ENROLMENT_REMEDIATION.md`) is implemented and its seven tests pass **before any real staff account is created**; (2) shared PostgreSQL rate-limit counters (`RATE_LIMIT_PLAN.md`) are implemented and their five tests pass **before any multi-instance deployment**. **Status 2026-11-29:** (1) **met:** implemented in S1.1, its tests pass (criteria A1–A18, A8b–A8f), committed and pushed by the owner in 212837b, 2026-11-29. (2) **not done** (stage R1): one API instance only. | | |
 |  | **Status 2026-11-29:** backend authentication lifecycle built and tested (rider and staff sign-in, MFA, recovery, confirmation, sessions, CSRF, suspension, invitations, roles assignment, audit; `ACCOUNT_AND_SESSION_POLICY.md`). **Remaining in S1:** frontend and admin screens (with the Q-17 message catalogues), role create/edit (P2), public rider profile, admin overview (service status and the signed-in name; counts wait for Phases 6–7) | | |
 |  | **S1 sequence (owner, 2026-11-29):** S1.1 staff MFA first-enrolment fix (backend) → S1.2 admin enrolment, invitation, sign-in, sign-out and route guards (done: pushed by the owner in 212837b, 2026-11-29; hardened in b5f88c4) → S1.2b forgot/reset, password change, idle and absolute time-limit warnings, permission navigation (implemented locally 2026-11-29, session 18, uncommitted) → S1.3 admin management screens + role create/edit (+ native dialog, B7) → S1.4 public rider account screens → S1.5 public rider profile. One step at a time, each approved by the owner before the next. Acceptance criteria: `acceptance/S1-identity-and-access.md`. **Out of S1 (owner, D4):** rider deactivation, a rider detail page and admin-sent rider password resets. **Moved to S3 (owner, D5):** the staff ↔ rider account link | | |
-| **R1 Shared rate limits** | `RATE_LIMIT_PLAN.md`: PostgreSQL counters with its five tests. A separate backend stage **after S1**, and before any multi-instance deployment (owner, D6). Until it is done, the API runs as **one instance only** | — | S |
+| **R1 Shared rate limits** | `RATE_LIMIT_PLAN.md`: PostgreSQL counters with its five tests. A separate backend stage **after S1**, and before any multi-instance deployment (owner, D6). Until it is done, the API runs as **one instance only**. **Status 2026-12-07:** implemented (owner commit 50782de), tests pass; see `RATE_LIMIT_PLAN.md` | — | S |
 | **S2 Settings and media** | S1–S4, S8, S9, S12, CM12; maintenance mode and preview token; public `/site` | Q-13 (interface only) | L |
+|  | **Status 2026-12-07 (session 26):** general and registration settings API, public `/site` and the staff portal Settings screen done. 2026-12-17 update — Public site details, registration controls, maintenance mode and signed preview links implemented. Remaining work includes date and time preferences, SMTP settings (S8), storage and media (S9, CM12), cache (S12), encrypted secret settings | | |
+| **Demo track (college demonstration, 2026-12-07)** | A read-only product preview built from labelled fixtures, present only in `VITE_DEMO_PREVIEW=true` builds (public `/demo/*`, staff portal `/preview/*`); normal builds exclude it and `scripts/verify-no-demo.mjs` checks every build. Each preview screen is deleted when its stage ships. Rider email confirmation can be waived with `RIDER_EMAIL_VERIFICATION_MODE=local-demo` (loopback URLs and non-production only). Run guide: `docs/demo/LOCAL_DEMO.md` | — | — |
 | **S3 Verification claims** | G5–G14, D2, D3; the staff ↔ rider account link (`staff_accounts.linked_user_id`, `/admin/auth/rider-link`), which only feeds no-self-review (G13); moved from S1 by the owner on 2026-11-29 (D5) | Q-11 | M |
 | **S4 Destinations** | A1–A3, A6, A8, A9, A11–A13, H3, L1–L3, L7–L12, L14; admin map picker | Q-06 (warning threshold), Q-15 | L |
 | **S5 Routes and services** | A5, A7, B1–B6, B8, B12, B13, L5, L6; GPX/GeoJSON import | Q-07, Q-12 (`rest`), Q-14 (B5) | L |

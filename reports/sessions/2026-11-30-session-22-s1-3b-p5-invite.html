@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Session 22: S1.3b-P5 Invite Staff</title>
+<style>
+  :root { --page:#ffffff; --surface:#f5f6f7; --line:#e1e4e8; --ink:#16181b; --muted:#575c63; --success:#2f6b3d; --warning:#8a5a00; --danger:#b42318; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--page); color:var(--ink); font:16px/1.55 system-ui, sans-serif; }
+  main { max-width:56rem; margin:0 auto; padding:32px 16px 64px; }
+  h1 { font-size:2rem; line-height:1.15; margin:0 0 4px; }
+  h2 { font-size:1.25rem; margin:40px 0 12px; padding-top:16px; border-top:1px solid var(--line); }
+  .meta { color:var(--muted); margin:0 0 24px; }
+  table { width:100%; border-collapse:collapse; font-size:.9375rem; }
+  th, td { text-align:left; vertical-align:top; padding:8px 12px; border-bottom:1px solid var(--line); }
+  th { font-size:.75rem; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); background:var(--surface); }
+  code { font-size:.875em; overflow-wrap:anywhere; }
+  .ok { color:var(--success); font-weight:600; }
+  .warn { color:var(--warning); font-weight:600; }
+  ul, ol { padding-left:20px; }
+  @media (max-width: 640px) { table, thead, tbody, tr, th, td { display:block; } thead { display:none; } td { border:0; padding:4px 12px; } tr { border-bottom:1px solid var(--line); padding:8px 0; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Session 22: S1.3b-P5 Invite Staff</h1>
+  <p class="meta">My Ride Nepal (Node rebuild) · <time datetime="2026-11-30">30 November 2026</time> · part S1.3b-P5 · status: READY FOR OWNER VERIFICATION · admin app only · approved by the owner ("APPROVE S1.3b-P5") · no Docker, no Git activity (owner's instructions)</p>
+
+  <h2>Outcome</h2>
+  <ul>
+    <li>An <b>Invite staff</b> button on <b>/staff</b> for holders of <code>users.invite</code>. It opens a dialog: email address, their name (2–80 characters), and roles.</li>
+    <li>The intro says what happens: a single-use link valid for 72 hours, a password and two-step verification straight away, and that a new invitation to the same address replaces an open one.</li>
+    <li><b>Role choices only with <code>roles.manage</code></b> (owner decision 1; the role list needs it). Others invite without roles and read why: choosing roles needs "Roles: manage" (roles.manage), and someone with it can give roles after acceptance. No role list is requested for them.</li>
+    <li>Roles the person cannot grant are shown disabled with the reason ("only administrators can give it", "has permissions you do not hold"), mirroring the API's grant rule (<code>assertCanGrant</code>), which decides anyway.</li>
+    <li>Validation before sending (email format, name length) with the error summary; an address that already has a staff account (409) is shown on the email field; other refusals (for example the grant rule, 403) in the summary.</li>
+    <li>The route needs a recent password: the S1.3a recent-password dialog asks once and the invitation is sent again once.</li>
+    <li>After sending: the dialog closes and clears, the session is read again, and the status line confirms "Invitation sent to … The link works for 72 hours." Cancelling clears the form.</li>
+  </ul>
+
+  <h2>Files</h2>
+  <ul>
+    <li>Added: <code>admin/src/features/staff/InviteStaff.tsx</code>, <code>admin/src/pages/staff/InviteStaff.test.tsx</code>, this report.</li>
+    <li>Modified: <code>admin/src/features/staff/StaffTable.tsx</code> (button, dialog, status line), <code>admin/src/features/staff/api.ts</code> (<code>grantBlock</code>), <code>admin/src/i18n/en.ts</code> (invite text), <code>admin/e2e/staff.spec.ts</code> (one new test).</li>
+    <li>No API, backend, database or other screen change.</li>
+  </ul>
+
+  <h2>Verification</h2>
+  <table>
+    <thead><tr><th>Check</th><th>Result</th></tr></thead>
+    <tbody>
+      <tr><td>Component tests (7): <code>grantBlock</code> cases; no button without users.invite; validation and summary, disabled roles with reasons, body and CSRF token, status line; recent-password confirmation then exactly one resend; existing email on the field; no role list and an empty <code>roleIds</code> without roles.manage; grant-rule refusal shown, and the form cleared on cancel. P4's tests still pass (no button without users.invite).</td><td class="ok">7 passed</td></tr>
+      <tr><td>Admin <code>npm run check</code> (lint, types, format, 23 files / 109 tests, build, production audit)</td><td class="ok">passed; 0 vulnerabilities</td></tr>
+      <tr><td>Browser test (new, in <code>e2e/staff.spec.ts</code>): focus on the email field, Moderator choosable, axe; an existing staff email refused on the field; a new address invited with Moderator, status line, 360 px; the real audit log has <code>staff.invited</code> by this administrator with the moderator role</td><td class="warn">written; not run locally (no Docker; waits for CI). Listed in Chromium, Firefox, WebKit and mobile (96 tests in all). CI result: pending.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Known issues</h2>
+  <ul>
+    <li>Browser tests for P1–P5 wait for CI; results pending.</li>
+    <li>P1–P4 remain READY FOR OWNER VERIFICATION (no confirmation recorded yet).</li>
+    <li>Pending invitations cannot be listed or withdrawn (out of S1.3, F5).</li>
+    <li>ISSUE-001 (<code>backend/handoff.md</code> conflict markers) open; file not edited.</li>
+  </ul>
+
+  <h2>Owner verification</h2>
+  <ol>
+    <li>As an administrator, open <b>Staff</b> and press <b>Invite staff</b>. Send with empty fields: the summary lists both fields.</li>
+    <li>Enter an existing staff member's email: "A staff account with this email address already exists."</li>
+    <li>Enter a new address and name, tick Moderator, send: the status line confirms; the email (Mailpit, development) contains the 72-hour link; the Audit log shows <code>staff.invited</code>.</li>
+    <li>As a staff member with <code>users.invite</code> but without <code>roles.manage</code>: no role list, and the explanation.</li>
+  </ol>
+
+  <h2>Next part</h2>
+  <p>S1.3b-P6: Staff status (suspend, deactivate, reactivate; the last-administrator refusal shown, F4). Status: NOT STARTED, waiting for the owner.</p>
+</main>
+</body>
+</html>

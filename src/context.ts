@@ -27,10 +27,15 @@ export const DEFAULT_AUTH_LIMITS: AuthLimits = {
   tokenLink: 30,
 };
 
+/** RIDER_EMAIL_VERIFICATION_MODE (env.ts): `local-demo` only ever runs on a local machine. */
+export type RiderEmailVerification = 'required' | 'local-demo';
+
 // What route modules need besides the request. Built once in createApp.
 export interface AppContext {
   database: Database;
+  mediaRoot?: string;
   ipSecret: string;
+  rateLimitSecret?: string;
   mfaKey: string;
   appUrl: string;
   adminUrl: string;
@@ -39,4 +44,5 @@ export interface AppContext {
   sendMail: (m: MailMessage) => Promise<unknown>;
   breachCheck: BreachCheck;
   limits: AuthLimits;
+  riderEmailVerification: RiderEmailVerification;
 }

@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Session 22: S1.3b-P6 Staff Status</title>
+<style>
+  :root { --page:#ffffff; --surface:#f5f6f7; --line:#e1e4e8; --ink:#16181b; --muted:#575c63; --success:#2f6b3d; --warning:#8a5a00; --danger:#b42318; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--page); color:var(--ink); font:16px/1.55 system-ui, sans-serif; }
+  main { max-width:56rem; margin:0 auto; padding:32px 16px 64px; }
+  h1 { font-size:2rem; line-height:1.15; margin:0 0 4px; }
+  h2 { font-size:1.25rem; margin:40px 0 12px; padding-top:16px; border-top:1px solid var(--line); }
+  .meta { color:var(--muted); margin:0 0 24px; }
+  table { width:100%; border-collapse:collapse; font-size:.9375rem; }
+  th, td { text-align:left; vertical-align:top; padding:8px 12px; border-bottom:1px solid var(--line); }
+  th { font-size:.75rem; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); background:var(--surface); }
+  code { font-size:.875em; overflow-wrap:anywhere; }
+  .ok { color:var(--success); font-weight:600; }
+  .warn { color:var(--warning); font-weight:600; }
+  ul, ol { padding-left:20px; }
+  @media (max-width: 640px) { table, thead, tbody, tr, th, td { display:block; } thead { display:none; } td { border:0; padding:4px 12px; } tr { border-bottom:1px solid var(--line); padding:8px 0; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Session 22: S1.3b-P6 Staff Status</h1>
+  <p class="meta">My Ride Nepal (Node rebuild) · <time datetime="2026-11-30">30 November 2026</time> · part S1.3b-P6 · status: READY FOR OWNER VERIFICATION · admin app only · approved by the owner ("APPROVE S1.3b-P6") · no Docker, no Git activity (owner's instructions)</p>
+
+  <h2>Outcome</h2>
+  <ul>
+    <li>An Actions column on <b>/staff</b> for staff holding <code>users.manage_staff</code> and <code>users.suspend</code> or <code>users.activate</code> (the API's rule for <code>PATCH /admin/staff/:id/status</code>). Per row, only what the person may do and the status allows:
+      <ul>
+        <li>Active: <b>Suspend</b> and <b>Deactivate</b> (<code>users.suspend</code>).</li>
+        <li>Suspended: <b>Reactivate</b> (<code>users.activate</code>) and <b>Deactivate</b>.</li>
+        <li>Deactivated: <b>Reactivate</b>.</li>
+        <li>Your own row: no buttons, and "You cannot change your own account here." (the API refuses it too).</li>
+      </ul>
+    </li>
+    <li>A dialog per change naming the person and the consequence: suspend is a temporary stop; deactivate is for someone who has left; both sign them out on every device at once and stop sign-in; reactivate lets them sign in again with their roles unchanged. Cancel comes first and has focus; the final button is filled danger for suspend and deactivate.</li>
+    <li>A reason is required for every change (3–500 characters, as the API requires), checked before sending, trimmed; an API field error lands on the field.</li>
+    <li>Recent password: asked once through the S1.3a dialog, and the change sent once more.</li>
+    <li><b>Last administrator (F4):</b> the API's 422 <code>business_rule</code> is shown in the dialog: "This is the last active administrator, who must stay active. Make someone else an administrator first." Nothing changes on screen.</li>
+    <li>After a change: the list and the session are read again, and the status line announces the result.</li>
+  </ul>
+
+  <h2>Files</h2>
+  <ul>
+    <li>Added: <code>admin/src/features/staff/StaffStatus.tsx</code>, <code>admin/src/pages/staff/StaffStatus.test.tsx</code>, this report.</li>
+    <li>Modified: <code>admin/src/features/staff/StaffTable.tsx</code> (Actions column, dialog), <code>admin/src/features/staff/api.ts</code> (<code>staffApi.setStatus</code>, <code>statusChoices</code>), <code>admin/src/i18n/en.ts</code> (status text), <code>admin/e2e/staff.spec.ts</code> (one new test).</li>
+    <li>Reuses the P3 <code>TextArea</code>. No API, backend, database or other screen change.</li>
+  </ul>
+
+  <h2>Verification</h2>
+  <table>
+    <thead><tr><th>Check</th><th>Result</th></tr></thead>
+    <tbody>
+      <tr><td>Component tests (7): <code>statusChoices</code> (by status and permission, never yourself, none without users.manage_staff); buttons per row and the own-row note; no column without users.manage_staff; suspend with consequence, focus, required and trimmed reason, CSRF token, list and session re-read, status line; deactivate and reactivate texts and bodies; the last-administrator refusal in the dialog with nothing changed; recent password then exactly one resend. P4/P5 tests still pass.</td><td class="ok">7 passed</td></tr>
+      <tr><td>Admin <code>npm run check</code> (lint, types, format, 24 files / 116 tests, build, production audit)</td><td class="ok">passed; 0 vulnerabilities</td></tr>
+      <tr><td>Browser test (new, in <code>e2e/staff.spec.ts</code>): own-row note; suspend fixture <code>targets[1]</code> with a required reason (focus, axe), Suspended; reactivate with a reason, Active; the last-administrator refusal shown from one intercepted 422 (F4), with axe, and the row unchanged; 360 px; the real audit log shows <code>staff.reactivated</code> and <code>staff.suspended</code> with the reason</td><td class="warn">written; not run locally (no Docker; waits for CI). Listed in Chromium, Firefox, WebKit and mobile (100 tests in all). CI result: pending.</td></tr>
+      <tr><td>The last-administrator rule itself</td><td class="ok">proved by the existing backend tests (including the concurrency test) as approved in F4</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Known issues</h2>
+  <ul>
+    <li>Browser tests for P1–P6 wait for CI; results pending.</li>
+    <li>P1–P5 remain READY FOR OWNER VERIFICATION (no confirmation recorded yet).</li>
+    <li>The 422 message is generic for every business rule on this route; the screen never offers the other one (your own account), so it reads as the last-administrator rule.</li>
+    <li>ISSUE-001 (<code>backend/handoff.md</code> conflict markers) open; file not edited.</li>
+  </ul>
+
+  <h2>Owner verification</h2>
+  <ol>
+    <li>As an administrator, open <b>Staff</b>: your row says you cannot change your own account; others have Suspend and Deactivate (or Reactivate).</li>
+    <li>Suspend someone: the dialog names them and the consequence; an empty reason is refused; with a reason, the row shows Suspended and the status line confirms. If they were signed in, their next action signs them out.</li>
+    <li>Reactivate them with a reason. The Audit log shows both entries with reasons.</li>
+    <li>The last-administrator refusal is hard to reach by hand (you cannot act on yourself, and it needs another person to be the only active administrator); the browser test shows its message and the backend tests prove the rule.</li>
+  </ol>
+
+  <h2>Next part</h2>
+  <p>S1.3b-P7: Change a staff member's roles (role choices only with <code>roles.manage</code>, decision 1). Status: NOT STARTED, waiting for the owner.</p>
+</main>
+</body>
+</html>

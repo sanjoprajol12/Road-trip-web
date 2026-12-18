@@ -1,0 +1,20 @@
+[Unit]
+Description=My Ride Nepal server
+After=network-online.target
+
+[Service]
+User=myridenepal
+WorkingDirectory=/srv/myridenepal/current/backend
+EnvironmentFile=/etc/myridenepal/runtime.env
+ExecStart=/usr/bin/env NODE_ENV=production node dist/server.js
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=45s
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

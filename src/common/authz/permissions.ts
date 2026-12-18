@@ -61,3 +61,33 @@ export type Permission = (typeof PERMISSIONS)[number];
 
 const known = new Set<string>(PERMISSIONS);
 export const isPermission = (key: string): key is Permission => known.has(key);
+
+// The modules of SECURITY_ARCHITECTURE §3.3, in that order: how GET /admin/permissions groups the keys for the
+// role editor (S1.3a). Module names are stable ids; their labels live in the staff portal's text catalogue.
+// Every key belongs to exactly one module (tests/route-registry.test.ts checks it).
+export const PERMISSION_MODULES = [
+  'overview',
+  'users',
+  'roles',
+  'audit',
+  'verification',
+  'content',
+  'places',
+  'contributions',
+  'events',
+  'guides',
+  'media',
+  'cms',
+  'contact',
+  'settings',
+] as const;
+export type PermissionModule = (typeof PERMISSION_MODULES)[number];
+
+// Keys whose first segment is not their module's id.
+const MODULE_EXCEPTIONS: Partial<Record<Permission, PermissionModule>> = {
+  'moderation.evidence.view': 'contributions',
+  'system.cache.manage': 'settings',
+};
+
+export const moduleOf = (key: Permission): PermissionModule =>
+  MODULE_EXCEPTIONS[key] ?? (key.split('.')[0] as PermissionModule);

@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Session 22: S1.3b-P2 Riders List</title>
+<style>
+  :root { --page:#ffffff; --surface:#f5f6f7; --line:#e1e4e8; --ink:#16181b; --muted:#575c63; --success:#2f6b3d; --warning:#8a5a00; --danger:#b42318; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--page); color:var(--ink); font:16px/1.55 system-ui, sans-serif; }
+  main { max-width:56rem; margin:0 auto; padding:32px 16px 64px; }
+  h1 { font-size:2rem; line-height:1.15; margin:0 0 4px; }
+  h2 { font-size:1.25rem; margin:40px 0 12px; padding-top:16px; border-top:1px solid var(--line); }
+  .meta { color:var(--muted); margin:0 0 24px; }
+  table { width:100%; border-collapse:collapse; font-size:.9375rem; }
+  th, td { text-align:left; vertical-align:top; padding:8px 12px; border-bottom:1px solid var(--line); }
+  th { font-size:.75rem; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); background:var(--surface); }
+  code { font-size:.875em; overflow-wrap:anywhere; }
+  .ok { color:var(--success); font-weight:600; }
+  .warn { color:var(--warning); font-weight:600; }
+  ul, ol { padding-left:20px; }
+  @media (max-width: 640px) { table, thead, tbody, tr, th, td { display:block; } thead { display:none; } td { border:0; padding:4px 12px; } tr { border-bottom:1px solid var(--line); padding:8px 0; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Session 22: S1.3b-P2 Riders List</h1>
+  <p class="meta">My Ride Nepal (Node rebuild) · <time datetime="2026-11-30">30 November 2026</time> · part S1.3b-P2 · status: READY FOR OWNER VERIFICATION · admin app only · approved by the owner ("APPROVE S1.3b-P2") · no Docker, no Git activity (owner's instructions)</p>
+
+  <h2>Outcome</h2>
+  <ul>
+    <li><b>/riders</b> with a navigation item "Riders" (<code>users.view</code>, plan decision 3; others see the permission page and no request is made).</li>
+    <li>A ruled table that stacks on phones: rider (display name, <code>@username</code> or "No username"), email (column only for staff with <code>users.emails.view</code>), email confirmed (Yes/No), status as a tag with the suspension reason, joined date in Nepal time inside <code>&lt;time datetime&gt;</code>.</li>
+    <li>Without <code>users.emails.view</code>, a line explains that emails are shown only with "Users: see email addresses" (users.emails.view). The API itself omits emails for them (RK-08); the browser test checks the response.</li>
+    <li>Status filter (native select: all, active, suspended, deactivated) applied with "Show"; it lives in the URL, returns to page 1, and an unknown value in the URL is ignored. "Clear filter" when filtered.</li>
+    <li>Pagination: the shared component from P1, links keep the filter; the table stays while the next page loads.</li>
+    <li>States: loading, error with Try again and the request id, no riders yet, no riders with the chosen status (with Clear filter), a page past the end, permission denied.</li>
+    <li>Rider names and reasons are shown as text (a name containing markup renders as text; tested).</li>
+    <li>No rider actions (S1.3b-P3); no API, backend, database or Roles/Audit change.</li>
+  </ul>
+
+  <h2>Files</h2>
+  <ul>
+    <li>Added: <code>admin/src/features/riders/api.ts</code>, <code>admin/src/features/riders/RidersList.tsx</code>, <code>admin/src/pages/riders/RidersPage.tsx</code>, <code>admin/src/pages/riders/RidersPage.test.tsx</code>, <code>admin/e2e/riders.spec.ts</code>, this report.</li>
+    <li>Modified: <code>admin/src/app/routes.tsx</code> (route), <code>admin/src/features/nav/items.ts</code> (item, Lucide <code>Bike</code> icon), <code>admin/src/i18n/en.ts</code> (riders text).</li>
+  </ul>
+
+  <h2>Verification</h2>
+  <table>
+    <thead><tr><th>Check</th><th>Result</th></tr></thead>
+    <tbody>
+      <tr><td>Component tests (11): URL reading and writing, Nepal date across the UTC day boundary, table contents, email column with and without users.emails.view, status filter through the URL with pagination links keeping it, filtered-empty and Clear filter, empty list, past the end, error and retry, permission denied without a request, rider text rendered as text</td><td class="ok">11 passed</td></tr>
+      <tr><td>Admin <code>npm run check</code> (lint, types, format, 20 files / 89 tests, build, production audit)</td><td class="ok">passed; 0 vulnerabilities</td></tr>
+      <tr><td>Built CSS contains the status tag's pill shape and token border colours</td><td class="ok">checked</td></tr>
+      <tr><td>Browser test <code>e2e/riders.spec.ts</code>: fixture riders with emails for an administrator; status filter in the URL and kept on reload; suspended list without the fixture riders; Clear filter; axe; 360 px; a moderator sees no email column, gets the explanation, and the API responses contain no rider email</td><td class="warn">written; not run locally (no Docker; waits for CI). <code>playwright test --list</code> shows both tests in Chromium, Firefox, WebKit and mobile (80 tests in all). CI result: pending.</td></tr>
+      <tr><td>Backend, frontend</td><td>not affected</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Known issues</h2>
+  <ul>
+    <li>Browser tests for P1 and P2 wait for CI (owner decision); results pending.</li>
+    <li>S1.3b-P1 remains READY FOR OWNER VERIFICATION (no owner confirmation recorded yet).</li>
+    <li>ISSUE-001: <code>backend/handoff.md</code> conflict markers, open; file not edited.</li>
+  </ul>
+
+  <h2>Owner verification</h2>
+  <ol>
+    <li>Sign in as an administrator; open <b>Riders</b>: riders newest first, with emails, "Email confirmed", status and joined date.</li>
+    <li>Choose "Suspended" and press Show: the URL becomes <code>/riders?status=suspended</code>; reload keeps it; "Clear filter" returns to all riders.</li>
+    <li>With more than 20 riders: the page links keep the filter.</li>
+    <li>As a moderator (users.view, no users.emails.view): no Email column and the explanation line.</li>
+    <li>As staff without users.view: no Riders link; <code>/riders</code> names the permission.</li>
+  </ol>
+
+  <h2>Next part</h2>
+  <p>S1.3b-P3: Rider actions (suspend with a required reason, reinstate, sign out everywhere). Status: NOT STARTED, waiting for the owner.</p>
+</main>
+</body>
+</html>

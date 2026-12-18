@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Session 22: S1.3b-P9 Browser Regression</title>
+<style>
+  :root { --page:#ffffff; --surface:#f5f6f7; --line:#e1e4e8; --ink:#16181b; --muted:#575c63; --success:#2f6b3d; --warning:#8a5a00; --danger:#b42318; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--page); color:var(--ink); font:16px/1.55 system-ui, sans-serif; }
+  main { max-width:56rem; margin:0 auto; padding:32px 16px 64px; }
+  h1 { font-size:2rem; line-height:1.15; margin:0 0 4px; }
+  h2 { font-size:1.25rem; margin:40px 0 12px; padding-top:16px; border-top:1px solid var(--line); }
+  .meta { color:var(--muted); margin:0 0 24px; }
+  table { width:100%; border-collapse:collapse; font-size:.9375rem; }
+  th, td { text-align:left; vertical-align:top; padding:8px 12px; border-bottom:1px solid var(--line); }
+  th { font-size:.75rem; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); background:var(--surface); }
+  code { font-size:.875em; overflow-wrap:anywhere; }
+  .ok { color:var(--success); font-weight:600; }
+  .warn { color:var(--warning); font-weight:600; }
+  .bad { color:var(--danger); font-weight:600; }
+  ul, ol { padding-left:20px; }
+  @media (max-width: 640px) { table, thead, tbody, tr, th, td { display:block; } thead { display:none; } td { border:0; padding:4px 12px; } tr { border-bottom:1px solid var(--line); padding:8px 0; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Session 22: S1.3b-P9 Browser Regression</h1>
+  <p class="meta">My Ride Nepal (Node rebuild) · <time datetime="2026-11-30">30 November 2026</time> · part S1.3b-P9 · status: READY FOR OWNER VERIFICATION, <span class="warn">CI result pending</span> · admin app only · approved by the owner ("APPROVE S1.3b-P9") · no Docker, no Git activity (owner's instructions)</p>
+
+  <h2>What this part could do under the no-Docker rule</h2>
+  <p>The browser suite cannot run on this Windows machine without Docker (the fixtures 0600 safeguard, kept). So this part: reviewed every S1.3b browser spec line by line against real-browser behaviour, cross-file interference and assertion strength; fixed what the review found; confirmed the suite lists in all four CI projects; and leaves the CI run to the owner, whose result will be recorded here.</p>
+
+  <h2>Findings and fixes</h2>
+  <table>
+    <thead><tr><th>#</th><th>Finding</th><th>Impact</th><th>Fix</th></tr></thead>
+    <tbody>
+      <tr><td class="bad">R-1</td><td>The jsdom <code>&lt;dialog&gt;</code> stand-in in <code>admin/src/test/setup.ts</code> focused the <b>first button</b>; browsers' <code>showModal()</code> focuses the first focusable element. In the suspend dialogs (riders P3, staff P6) the first control is the reason field, so the component tests asserted the wrong focus and two browser tests (<code>riders.spec.ts</code>, <code>staff.spec.ts</code>) expected "Keep active"/"Cancel" focused.</td><td>Those two browser tests would have failed in CI on every project; the component tests did not describe real behaviour.</td><td>The stand-in now follows the HTML dialog focusing steps (<code>[autofocus]</code>, else the first focusable element). With it, exactly those two component tests failed and every other dialog focus assertion still passed. Behaviour kept (focus on the required reason, not on the destructive button); the two component tests and the two browser tests now expect the reason field, and that the destructive button is not focused.</td></tr>
+      <tr><td class="warn">R-2</td><td><code>toContainText('Set up')</code> in <code>staff.spec.ts</code> (two places) also matches "Not set up".</td><td>Those checks could never fail.</td><td>Exact text matching (<code>getByText('Set up', { exact: true })</code>); after the MFA reset the test also checks "Set up" is gone.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Review checklist (all S1.3b specs: audit, riders, staff)</h2>
+  <table>
+    <thead><tr><th>Check</th><th>Result</th></tr></thead>
+    <tbody>
+      <tr><td>Each screen: axe (Chromium, WebKit, mobile; Firefox skipped by the known Playwright crash), 360 px without horizontal scroll (mobile project), keyboard (Enter submits the audit filters; Esc closes a dialog and focus returns to its button; focus on open for every dialog)</td><td class="ok">present</td></tr>
+      <tr><td>Each action proved by its real effect (audit log entries with reasons, before/after), not only by the screen</td><td class="ok">present for rider actions, invite, staff status, roles and the other staff actions</td></tr>
+      <tr><td>Permission pages: no request made, and 403 from the API</td><td class="ok">audit, riders (email privacy in the response), staff</td></tr>
+      <tr><td>Cross-file interference when files run in parallel: <code>targets[0]</code> is only signed in (never changed); <code>targets[1]</code> is changed only in <code>staff.spec.ts</code>, whose tests run in order in one worker, the authenticator reset last; <code>riders[1]</code> is suspended and reinstated within <code>riders.spec.ts</code>, whose other tests use <code>riders[0]</code>; fixture rows are found by their unique emails</td><td class="ok">no interference found</td></tr>
+      <tr><td>One-time codes: every sign-in of one account in one project uses a different recovery code or TOTP step (replay protection); recovery codes 0–9 of the administrator are all assigned</td><td class="ok">no reuse; limit recorded in the P8 report</td></tr>
+      <tr><td>The F4 interception is removed after use (<code>page.unroute</code>) and counted (exactly one request)</td><td class="ok">present</td></tr>
+      <tr><td>Secrets: traces, videos and screenshots off in every new spec; no secret written to the page or the reports</td><td class="ok">present</td></tr>
+      <tr><td><code>playwright test --list</code>: 108 tests in 7 files across Chromium, Firefox, WebKit, mobile</td><td class="ok">listed</td></tr>
+      <tr><td>Admin <code>npm run check</code> after the fixes (lint, types, format, 26 files / 131 tests, build, audit)</td><td class="ok">passed; 0 vulnerabilities</td></tr>
+      <tr><td><b>The browser suite itself (CI)</b></td><td class="warn">not run locally; CI result pending: to be recorded here</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Files</h2>
+  <ul>
+    <li>Modified: <code>admin/src/test/setup.ts</code> (R-1), <code>admin/src/pages/riders/RiderActions.test.tsx</code> and <code>admin/src/pages/staff/StaffStatus.test.tsx</code> (R-1 expectations), <code>admin/e2e/riders.spec.ts</code> (R-1), <code>admin/e2e/staff.spec.ts</code> (R-1, R-2).</li>
+    <li>Added: this report. No application code changed.</li>
+  </ul>
+
+  <h2>CI dependency</h2>
+  <p>Admin CI starts the API from the backend's <code>develop</code> branch. The S1.3b browser tests need the S1.3a role API (roles, permissions) and the P10b grant fix on <code>develop</code>, and the admin's regenerated API types must match that backend's <code>openapi.json</code>.</p>
+
+  <h2>Known issues</h2>
+  <ul>
+    <li>CI result for the whole browser suite pending (owner runs and shares it).</li>
+    <li>P1–P8 remain READY FOR OWNER VERIFICATION (no confirmation recorded yet).</li>
+    <li>ISSUE-001 (<code>backend/handoff.md</code> conflict markers) open; file not edited.</li>
+  </ul>
+
+  <h2>Owner verification</h2>
+  <ol>
+    <li>Open a suspend dialog (Riders or Staff): the cursor is in the Reason field.</li>
+    <li>Run the admin CI (push as usual); share the result (or the failing test names) so it is recorded here.</li>
+  </ol>
+
+  <h2>Next part</h2>
+  <p>S1.3b-P10: Final review and closure of S1.3b. Status: NOT STARTED, waiting for the owner.</p>
+</main>
+</body>
+</html>

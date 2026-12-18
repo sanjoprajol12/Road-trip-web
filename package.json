@@ -26,6 +26,7 @@
     "openapi": "tsx src/openapi.ts && prettier --write openapi.json --log-level warn",
     "db:migrate:e2e": "tsx --env-file=.env.migrate.e2e src/database/migrate.ts",
     "e2e:staff-fixtures": "tsx --env-file=.env.e2e scripts/e2e-staff-fixtures.ts",
+    "e2e:rider-fixtures": "tsx --env-file=.env.e2e scripts/e2e-rider-fixtures.ts",
     "staff": "tsx --env-file=.env src/cli/staff.ts"
   },
   "dependencies": {
@@ -34,17 +35,20 @@
     "express": "5.3.0",
     "express-rate-limit": "8.7.5",
     "helmet": "8.3.0",
+    "multer": "2.5.0",
     "nodemailer": "10.6.1",
     "pg": "8.23.1",
     "pg-boss": "12.40.0",
     "pino": "10.4.0",
     "pino-http": "11.0.0",
+    "sharp": "0.35.5",
     "zod": "4.6.7",
     "zod-openapi": "6.0.3"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
     "@types/express": "5.0.6",
+    "@types/multer": "2.3.0",
     "@types/node": "24.19.4",
     "@types/nodemailer": "8.0.2",
     "@types/pg": "8.23.1",

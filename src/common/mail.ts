@@ -5,6 +5,7 @@ export interface MailMessage {
   to: string;
   subject: string;
   text: string;
+  html?: string;
 }
 
 // Mail is sent only by the worker, never inside a request (TD-16).
@@ -19,7 +20,7 @@ export function createMailer(
   });
   return {
     send: (m: MailMessage) =>
-      transport.sendMail({ from: env.MAIL_FROM, to: m.to, subject: m.subject, text: m.text }),
+      transport.sendMail({ from: env.MAIL_FROM, to: m.to, subject: m.subject, text: m.text, html: m.html }),
     close: () => transport.close(),
   };
 }

@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Session 22: S1.3a Closure Review</title>
+<style>
+  :root { --page:#ffffff; --surface:#f5f6f7; --line:#e1e4e8; --ink:#16181b; --muted:#575c63; --success:#2f6b3d; --warning:#8a5a00; --danger:#b42318; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--page); color:var(--ink); font:16px/1.55 system-ui, sans-serif; }
+  main { max-width:56rem; margin:0 auto; padding:32px 16px 64px; }
+  h1 { font-size:2rem; line-height:1.15; margin:0 0 4px; }
+  h2 { font-size:1.25rem; margin:40px 0 12px; padding-top:16px; border-top:1px solid var(--line); }
+  .meta { color:var(--muted); margin:0 0 24px; }
+  table { width:100%; border-collapse:collapse; font-size:.9375rem; }
+  th, td { text-align:left; vertical-align:top; padding:8px 12px; border-bottom:1px solid var(--line); }
+  th { font-size:.75rem; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); background:var(--surface); }
+  code { font-size:.875em; overflow-wrap:anywhere; }
+  pre { background:var(--surface); border:1px solid var(--line); padding:12px; overflow-x:auto; font-size:.8125rem; white-space:pre-wrap; }
+  .ok { color:var(--success); font-weight:600; }
+  .warn { color:var(--warning); font-weight:600; }
+  ul, ol { padding-left:20px; }
+  @media (max-width: 640px) { table, thead, tbody, tr, th, td { display:block; } thead { display:none; } td { border:0; padding:4px 12px; } tr { border-bottom:1px solid var(--line); padding:8px 0; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Session 22: S1.3a Closure Review</h1>
+  <p class="meta">My Ride Nepal (Node rebuild) · <time datetime="2026-11-30">30 November 2026</time> · part S1.3a-P10 (final review and handoff) · status: READY FOR OWNER VERIFICATION · S1.3a can be CLOSED only by the owner · Git not inspected (owner's instruction)</p>
+
+  <h2>Goal</h2>
+  <p>The master plan's last S1.3a part: review the whole of S1.3a (sessions 21–22: the role API and Roles screen, P10a security tests, P10b race fix) for security, secrets, scope, docs against behaviour, and regressions, then present it for closure. Authorised by the owner's "continue as plan".</p>
+
+  <h2>S1.3a parts</h2>
+  <table>
+    <thead><tr><th>Part</th><th>Where</th><th>State</th></tr></thead>
+    <tbody>
+      <tr><td>P0 inspection; P1–P4 permission catalogue and role create, edit, delete API; P5 OpenAPI and types; P6–P8 Roles list, editor, delete UI; P9 browser and accessibility</td><td>Built in one pass in session 21, before the master plan existed (owner-approved S1.3a scope and decisions F1–F8 plus the session-21 decisions)</td><td>READY FOR OWNER VERIFICATION</td></tr>
+      <tr><td>P10a mandatory security checks (tests only)</td><td>Session 22; found D-1 and D-2</td><td>READY FOR OWNER VERIFICATION</td></tr>
+      <tr><td>P10b fix D-1 (500 when a role was deleted during a grant)</td><td>Session 22</td><td>READY FOR OWNER VERIFICATION</td></tr>
+      <tr><td>P10 final review (this report)</td><td>Session 22</td><td>READY FOR OWNER VERIFICATION</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Review results</h2>
+  <table>
+    <thead><tr><th>Check (plan §8 E, §12)</th><th>Result</th></tr></thead>
+    <tbody>
+      <tr><td>Master plan §6.1 decisions and mandatory security checks</td><td class="ok">each has a passing test: read permission, grant rule and escalation (create, edit, assignment), admin fixed, built-ins and assigned roles undeletable, last administrator unchanged, next request in every session, audit entries and no secrets in them, validation boundaries, concurrency (edits, deletions, deletion against assignment and invitation)</td></tr>
+      <tr><td>Secrets: the 12 secret values from the backend <code>.env*</code> files compared against 115 files (S1.3a sources, tests, fixture script, OpenAPI, docs, handoff, all November reports, all admin sources and browser tests)</td><td class="ok">none found</td></tr>
+      <tr><td>Interface text in the catalogue (Q-17): new admin files scanned for literal text in markup and labels</td><td class="ok">none hard-coded</td></tr>
+      <tr><td>Scope: no S1.3b screen, no pending-invitation management, no own-session list, no toast framework, no migration, no new dependency</td><td class="ok">confirmed</td></tr>
+      <tr><td>Docs against behaviour</td><td class="ok">three corrections made in this part (below); API_DESIGN, SECURITY_ARCHITECTURE and REQUIREMENTS_INVENTORY now describe the actual behaviour</td></tr>
+      <tr><td>Backend <code>npm run check</code> (now on the native PostgreSQL 18 service)</td><td class="ok">172 passed, 0 skipped; OpenAPI drift test passed; build; 0 vulnerabilities</td></tr>
+      <tr><td>Admin <code>npm run check</code></td><td class="ok">63 passed; build; 0 vulnerabilities</td></tr>
+      <tr><td>Frontend <code>npm run check</code></td><td class="ok">3 passed; build; 0 vulnerabilities</td></tr>
+      <tr><td>Generated API types in admin and frontend regenerated from <code>openapi.json</code> into a scratch file and compared byte for byte</td><td class="ok">both identical</td></tr>
+      <tr><td>Admin browser tests</td><td class="warn">not rerun in this part (the owner asked for no Docker; they need the Linux container). Last run in session 21: every one of the 48 tests passed in each project. P10a and P10b changed no UI and no API contract.</td></tr>
+      <tr><td>Development API (owner's console showed 503 and a 500 at sign-in)</td><td class="ok">now healthy: <code>/health/ready</code> reports the database ok; an unknown-email sign-in answers 401 directly and through the admin dev proxy. The dev database has all 7 migrations (the handoff's "not migrated to 0006" note is out of date). The errors came from a moment the database was unreachable.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Changes in this part</h2>
+  <ul>
+    <li><code>backend/docs/security/SECURITY_ARCHITECTURE.md</code>: §3.5 grant rule now says the check runs inside the storing transaction with a lock (P10b).</li>
+    <li><code>backend/docs/api/API_DESIGN.md</code>: staff roles row says a role deleted during a grant answers 400 and stores nothing.</li>
+    <li><code>backend/docs/architecture/REQUIREMENTS_INVENTORY.md</code>: P2 test column lists the P10a security tests.</li>
+    <li>This report. No code changed in this part.</li>
+  </ul>
+
+  <h2>Known limitations at closure</h2>
+  <ul>
+    <li>D-2: names sharing their first 40 characters clash, with a "name already exists" message (kept: changing it alters F1).</li>
+    <li>Moderators can no longer read roles (owner decision); S1.3b's staff role dialog must plan for it.</li>
+    <li>Table row actions are inline buttons, not a menu (DESIGN_SYSTEM §7 deviation, two actions per row).</li>
+    <li>Admin browser tests run only in a Linux container on this machine (0600 safeguard kept).</li>
+    <li>Carried over: one API instance until R1; WebKit not run locally; axe skipped in Firefox; NVDA and VoiceOver untested; React Router's development notice about <code>HydrateFallback</code> (pre-existing, harmless).</li>
+    <li><code>backend/handoff.md</code> has Git merge-conflict markers from the owner's Git work and was not edited. Suggested text for its Current State, after resolving:</li>
+  </ul>
+  <pre>- **Stages:** ... **S1.3a (role API, permission catalogue, Roles screen) is implemented, tested and reviewed** (sessions 21–22: parts P0–P9, P10a security tests, P10b grant race fix, P10 closure review), **waiting for the owner to verify and close it**. S1.3b not planned yet.
+- **Open items:** admin browser tests need the Linux container on this machine; D-2 (long role names sharing 40 characters clash) accepted as a limitation; ... (the dev database is migrated: 7 of 7).
+- **Next:** owner verifies and closes S1.3a; then Claude presents the S1.3b part plan (plan §6.2) for approval.
+
+## Session 22 (2026-11-30): S1.3a P10a, P10b, P10
+- P10a: 9 security tests (401 everywhere, audit without secrets, boundaries, every session, concurrency); found D-1 (500 on deletion during a grant) and D-2.
+- P10b: assertCanGrant runs inside the storing transaction with a KEY SHARE lock (staff roles and invitations); race tests clean (48 races); backend 172 tests.
+- P10: closure review; docs corrected; all three checks green; types match openapi.json.
+- Reports: 2026-11-30-session-22-s1-3a-p10a.html, -p10b.html, -p10-closure.html.</pre>
+
+  <h2>Owner verification</h2>
+  <ol>
+    <li>Run <code>npm run check</code> in <code>backend/</code>, <code>admin/</code> and <code>frontend/</code>: expected green, with 172, 63 and 3 tests.</li>
+    <li>Start the API (<code>npm run dev</code> in backend) and the admin app (<code>npm run dev</code> in admin); sign in as an administrator; open <b>Roles</b>; create a role with two permissions (expect "Role … created."), edit it, delete it (expect the confirmation naming the role, then "Role … deleted."). Built-in rows explain why they cannot be deleted.</li>
+    <li>Sign in as a staff member without <code>roles.manage</code>: no Roles link; <code>/roles</code> shows "You do not have access to this page" naming "Roles: manage (roles.manage)".</li>
+    <li>Resolve <code>handoff.md</code>, using the text above if useful.</li>
+  </ol>
+
+  <h2>Next</h2>
+  <p>If the owner closes S1.3a: present the S1.3b part plan (master plan §6.2: Staff, Riders and Audit log screens) for approval. Status: NOT STARTED.</p>
+</main>
+</body>
+</html>

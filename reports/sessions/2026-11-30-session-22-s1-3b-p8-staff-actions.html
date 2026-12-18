@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Session 22: S1.3b-P8 Staff Actions</title>
+<style>
+  :root { --page:#ffffff; --surface:#f5f6f7; --line:#e1e4e8; --ink:#16181b; --muted:#575c63; --success:#2f6b3d; --warning:#8a5a00; --danger:#b42318; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--page); color:var(--ink); font:16px/1.55 system-ui, sans-serif; }
+  main { max-width:56rem; margin:0 auto; padding:32px 16px 64px; }
+  h1 { font-size:2rem; line-height:1.15; margin:0 0 4px; }
+  h2 { font-size:1.25rem; margin:40px 0 12px; padding-top:16px; border-top:1px solid var(--line); }
+  .meta { color:var(--muted); margin:0 0 24px; }
+  table { width:100%; border-collapse:collapse; font-size:.9375rem; }
+  th, td { text-align:left; vertical-align:top; padding:8px 12px; border-bottom:1px solid var(--line); }
+  th { font-size:.75rem; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); background:var(--surface); }
+  code { font-size:.875em; overflow-wrap:anywhere; }
+  .ok { color:var(--success); font-weight:600; }
+  .warn { color:var(--warning); font-weight:600; }
+  ul, ol { padding-left:20px; }
+  @media (max-width: 640px) { table, thead, tbody, tr, th, td { display:block; } thead { display:none; } td { border:0; padding:4px 12px; } tr { border-bottom:1px solid var(--line); padding:8px 0; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Session 22: S1.3b-P8 Staff Actions</h1>
+  <p class="meta">My Ride Nepal (Node rebuild) · <time datetime="2026-11-30">30 November 2026</time> · part S1.3b-P8 · status: READY FOR OWNER VERIFICATION · admin app only · approved by the owner ("APPROVE S1.3b-P8") · no Docker, no Git activity (owner's instructions)</p>
+
+  <h2>Outcome</h2>
+  <ul>
+    <li>Three more buttons in the Staff Actions column, each only with the API's permissions and never on your own row:
+      <ul>
+        <li><b>Sign out everywhere</b> (<code>users.sessions.revoke</code>): every device signed out; nothing else changes.</li>
+        <li><b>Send password reset link</b> (<code>users.password_reset</code> and <code>users.manage_staff</code>; active accounts only): a single-use link valid 30 minutes; the dialog says the sender never sees or sets the password and two-step verification stays (P6). A refusal for an inactive account reads "This account is not active. Reactivate it first, then send the link."</li>
+        <li><b>Reset two-step verification</b> (<code>users.manage_staff</code>, recent password): for a lost or replaced phone; the app and recovery codes stop working at once, they are signed out everywhere, and a 15-minute set-up link is emailed if the account is active (otherwise reset again after reactivating). Danger styling; the password is asked once if needed.</li>
+      </ul>
+    </li>
+    <li>Each is confirmed in a dialog naming the person and the consequence, Cancel first and focused. After success the staff list (two-step verification state) and the session are read again and the status line confirms.</li>
+    <li>No reason is asked: these routes take no body. Buttons wrap within the row; there is still no row-actions menu (DESIGN_SYSTEM §7 deviation noted in S1.3a).</li>
+  </ul>
+
+  <h2>Files</h2>
+  <ul>
+    <li>Added: <code>admin/src/features/staff/StaffMoreActions.tsx</code>, <code>admin/src/pages/staff/StaffMoreActions.test.tsx</code>, this report.</li>
+    <li>Modified: <code>admin/src/features/staff/StaffTable.tsx</code> (buttons, dialog), <code>admin/src/features/staff/api.ts</code> (<code>runMoreAction</code>, <code>moreChoices</code>), <code>admin/src/i18n/en.ts</code> (action text), <code>admin/src/pages/staff/StaffStatus.test.tsx</code> (two P6 tests adjusted for the extra buttons and the extra password dialog on the page; their assertions are unchanged), <code>admin/e2e/staff.spec.ts</code> (one new test).</li>
+    <li>No API, backend, database or other screen change.</li>
+  </ul>
+
+  <h2>Verification</h2>
+  <table>
+    <thead><tr><th>Check</th><th>Result</th></tr></thead>
+    <tbody>
+      <tr><td>Component tests (7): <code>moreChoices</code> (permissions, active-only reset link, the reset link also needing users.manage_staff, never yourself); buttons per row; sign-out (no body, CSRF); reset link (consequence text, 202); refusal for an inactive account; MFA reset with consequence, one password confirmation, two requests, the row then "Not set up"; only sign-out with users.sessions.revoke alone</td><td class="ok">7 passed</td></tr>
+      <tr><td>First run: two P6 tests failed because the new buttons and a third password dialog appeared on the page (one counted buttons per row, one looked up "Your password" page-wide). Adjusted to count status buttons and to use the open dialog.</td><td>fixed and recorded</td></tr>
+      <tr><td>Admin <code>npm run check</code> (lint, types, format, 26 files / 131 tests, build, production audit)</td><td class="ok">passed; 0 vulnerabilities</td></tr>
+      <tr><td>Browser test (new, last in <code>e2e/staff.spec.ts</code>): on fixture <code>targets[1]</code>: each dialog with Cancel focused and axe; sign out everywhere, reset link, MFA reset; the row goes from "Set up" to "Not set up"; 360 px; the real audit log shows <code>staff.sessions_revoked</code>, <code>staff.password_reset_sent</code>, <code>staff.mfa_reset</code>, <code>staff.mfa_enrolment_link_issued</code> by this administrator</td><td class="warn">written; not run locally (no Docker; waits for CI). Listed in Chromium, Firefox, WebKit and mobile (108 tests in all). CI result: pending.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Test-data limits to know</h2>
+  <ul>
+    <li>The browser specs now use all ten of the fixture administrator's recovery codes (roles 0, audit 1, riders 2–3, staff 4–9) plus one TOTP sign-in (roles). A CI retry of a spec that already used its code would fail to sign in. A later spec that needs the administrator will need a fixture change (for example a second administrator) — a small change to the E2E-only fixture script, to be proposed when needed.</li>
+    <li>This test resets <code>targets[1]</code>'s authenticator, so it runs last in its file; no other file uses <code>targets[1]</code>.</li>
+  </ul>
+
+  <h2>Known issues</h2>
+  <ul>
+    <li>Browser tests for P1–P8 wait for CI; results pending.</li>
+    <li>P1–P7 remain READY FOR OWNER VERIFICATION (no confirmation recorded yet).</li>
+    <li>ISSUE-001 (<code>backend/handoff.md</code> conflict markers) open; file not edited.</li>
+  </ul>
+
+  <h2>Owner verification</h2>
+  <ol>
+    <li>As an administrator, open <b>Staff</b>: another person's row has Sign out everywhere, Send password reset link (active accounts) and Reset two-step verification; your own row has none.</li>
+    <li>Send a reset link: the email (Mailpit, development) has a 30-minute link to the staff portal.</li>
+    <li>Reset two-step verification for a test account: confirm your password if asked; the row shows "Not set up" and the email has a 15-minute set-up link.</li>
+    <li>The Audit log shows each action.</li>
+  </ol>
+
+  <h2>Next part</h2>
+  <p>S1.3b-P9: Full browser regression across the three screens (Chromium, Firefox, mobile; axe, keyboard, 360 px). Under the owner's no-Docker rule this runs in CI; the part would review the specs and record the CI results. Status: NOT STARTED, waiting for the owner.</p>
+</main>
+</body>
+</html>

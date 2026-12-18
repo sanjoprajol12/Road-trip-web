@@ -26,7 +26,7 @@ function appWith(register: (api: ApiRegistry) => void) {
 }
 const as = (identity: object) => JSON.stringify(identity);
 const rider = (over: object = {}) =>
-  as({ kind: 'rider', userId: 'r1', emailVerified: true, active: true, ...over });
+  as({ kind: 'rider', userId: 'r1', emailVerified: true, emailCheckWaived: false, active: true, ...over });
 const staff = (permissions: Permission[], isAdmin = false) => ({
   kind: 'staff',
   staffId: 's1',
@@ -164,6 +164,18 @@ describe('guards', () => {
       .expect(403);
     expect(r2.body.error.code).toBe('account_suspended');
     await request(app).post('/api/v1/me/thing').set('x-test-identity', rider()).expect(200);
+  });
+
+  it('rider-write routes: the local demo waiver admits an unconfirmed rider, never a suspended one', async () => {
+    await request(app)
+      .post('/api/v1/me/thing')
+      .set('x-test-identity', rider({ emailVerified: false, emailCheckWaived: true }))
+      .expect(200);
+    const r = await request(app)
+      .post('/api/v1/me/thing')
+      .set('x-test-identity', rider({ emailVerified: false, emailCheckWaived: true, active: false }))
+      .expect(403);
+    expect(r.body.error.code).toBe('account_suspended');
   });
 
   it('staff routes: guest and rider 401, staff without the permission 403, with it 200, admin 200', async () => {

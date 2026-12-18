@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Session 24: S1.4-P6 Profile</title>
+<style>
+  :root { --page:#ffffff; --surface:#f5f6f7; --line:#e1e4e8; --ink:#16181b; --muted:#575c63; --success:#2f6b3d; --warning:#8a5a00; --danger:#b42318; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--page); color:var(--ink); font:16px/1.55 system-ui, sans-serif; }
+  main { max-width:56rem; margin:0 auto; padding:32px 16px 64px; }
+  h1 { font-size:2rem; line-height:1.15; margin:0 0 4px; }
+  h2 { font-size:1.25rem; margin:40px 0 12px; padding-top:16px; border-top:1px solid var(--line); }
+  .meta { color:var(--muted); margin:0 0 24px; }
+  table { width:100%; border-collapse:collapse; font-size:.9375rem; }
+  th, td { text-align:left; vertical-align:top; padding:8px 12px; border-bottom:1px solid var(--line); }
+  th { font-size:.75rem; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); background:var(--surface); }
+  code { font-size:.875em; overflow-wrap:anywhere; }
+  .ok { color:var(--success); font-weight:600; }
+  .warn { color:var(--warning); font-weight:600; }
+  ul, ol { padding-left:20px; }
+  @media (max-width: 640px) { table, thead, tbody, tr, th, td { display:block; } thead { display:none; } td { border:0; padding:4px 12px; } tr { border-bottom:1px solid var(--line); padding:8px 0; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Session 24: S1.4-P6 Profile</h1>
+  <p class="meta">My Ride Nepal (Node rebuild) · <time datetime="2026-12-04">4 December 2026</time> · part S1.4-P6 · status: READY FOR OWNER VERIFICATION · frontend, backend E2E script and documents · no Docker, no Git activity · started on the owner's "continue to next step"</p>
+
+  <h2>Also in this session (owner requests)</h2>
+  <ul>
+    <li>A private document with every environment file and its secrets, for setting up another PC: <code>ENV-SECRETS-PRIVATE.md</code> in the workspace root (outside the three repositories, never committed).</li>
+    <li><code>backend/.env.example</code> (committed) had the Brevo SMTP login and key pasted into it as stray lines; restored to placeholders twice (the copy came back once). If a version with the key was ever pushed, rotate the key in Brevo.</li>
+  </ul>
+
+  <h2>Decision applied</h2>
+  <p>Plan decision 3 (the language setting while the Nepali catalogue is empty) was still open; the plan's recommendation was applied: the setting is not offered and the page never sends <code>locale</code>. Reversible by adding the field.</p>
+
+  <h2>Outcome</h2>
+  <ul>
+    <li><code>/account</code> ("Your account"), guarded by <code>RequireRider</code>: a guest goes to sign-in and comes back. Reached from a new "Your account" link in the header for signed-in riders.</li>
+    <li>Profile form: display name (2–60), username (optional, <code>^[a-z0-9_]{3,30}$</code>), home city (optional, ≤ 80), about you (optional, ≤ 500, a new <code>TextAreaField</code>). Read fresh from <code>GET /me/profile</code>; saved with <code>PATCH /me/profile</code> and the CSRF token; values trimmed, empty optional fields stored as none.</li>
+    <li>A taken username: the API's 409 lands on the username field and in the summary; nothing typed is lost (D1). Other refusals show the API's message.</li>
+    <li>The email address is shown only on this page, to the rider, with "Only you can see this." It is not editable here.</li>
+    <li>After a save: "Profile saved." in a live region, and the session is read again so the header shows the new name.</li>
+  </ul>
+
+  <h2>Findings</h2>
+  <ul>
+    <li><strong>ISSUE-004 (possible defect D-5, backend):</strong> <code>PATCH /me/profile</code> uses <code>rider</code>, not <code>rider-write</code>, so unconfirmed and suspended riders can change their public profile, against G2 and the banner's "can read but not post or change anything". Not changed (backend, outside this part). Recommended: <code>rider-write</code> for the update only. <code>backend/reports/issues/ISSUE-004-profile-edit-unconfirmed.md</code>.</li>
+    <li><strong>F-1 (all forms, design):</strong> errors appear when a field loses focus. Clicking the submit button right after typing an invalid value blurs the field first; its error appears and pushes the button down before the mouse is released, so the click is lost (seen in the browser tests in all three browsers). The same pattern is in sign-up, sign-in and reset. The profile test submits with Enter. Possible fix (owner's choice, all forms at once): reserve the error line's space, or show blur errors only after the first submit.</li>
+  </ul>
+
+  <h2>Files</h2>
+  <ul>
+    <li>Frontend, added: <code>src/pages/account/AccountPage.tsx</code> and <code>AccountPage.test.tsx</code>, <code>src/features/account/ProfileForm.tsx</code>, <code>src/components/TextAreaField.tsx</code>, <code>e2e/profile.spec.ts</code>.</li>
+    <li>Frontend, modified: <code>src/app/routes.tsx</code>, <code>src/i18n/en.ts</code> (profile texts, <code>conflict</code>), <code>src/features/account/session.ts</code> (profile read and update), <code>src/layouts/SiteLayout.tsx</code> and its test ("Your account" link), <code>e2e/fixtures.ts</code>, <code>e2e/sign-in.spec.ts</code> (comment only).</li>
+    <li>Backend: <code>scripts/e2e-rider-fixtures.ts</code> (riders <code>profile</code> and <code>taken</code>, the latter with a username), <code>.env.example</code> (secrets removed), <code>docs/architecture/REQUIREMENTS_INVENTORY.md</code> (J3), <code>reports/issues/ISSUE-004-profile-edit-unconfirmed.md</code>, this report. No API or database change.</li>
+  </ul>
+
+  <h2>Verification</h2>
+  <table>
+    <thead><tr><th>Check</th><th>Result</th></tr></thead>
+    <tbody>
+      <tr><td>Component tests (7 new): guest sent to sign-in without asking for the profile; profile shown, email only to the rider, no language field; field checks before sending; trimmed save with none for empty fields, CSRF token, session read again; taken username on its field, typed values kept; refused save (<code>email_unconfirmed</code>) keeps the text; load failure with reference and Try again. Header test: "Your account" for a rider, not for a guest.</td><td class="ok">frontend 51 passed</td></tr>
+      <tr><td>Frontend <code>npm run check</code></td><td class="ok">exit 0 (lint, typecheck, format, 51 tests, build, 0 vulnerabilities)</td></tr>
+      <tr><td>Backend <code>npm run check</code></td><td class="ok">exit 0, 172 tests. The first run failed 2 email tests because Mailpit was not running; with Mailpit just started, one more run failed the same 2; the next two passed. Not caused by this part.</td></tr>
+      <tr><td>Browser tests, local (native PostgreSQL and Mailpit, no Docker; Chromium, Firefox, mobile at 360 px): the profile journey with axe and the width check, plus every earlier spec</td><td class="ok">46 passed, 2 skipped by design, on a clean API; fixture file deleted by the teardown</td></tr>
+      <tr><td>Local set-up notes</td><td>The E2E API and worker need <code>APP_URL=http://localhost:4273</code> (the preview's address) or every sign-in is refused as <code>csrf_failed</code>. Repeated full runs hit the sign-up (5 per hour) and reset (5 per 10 minutes) limits; restarting the API resets them.</td></tr>
+      <tr><td>WebKit; CI</td><td class="warn">CI only; pending (needs the updated fixture script on the backend's <code>develop</code>)</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Known issues</h2>
+  <p>ISSUE-004 (new) and F-1 (new) open; ISSUE-001, ISSUE-002, ISSUE-003 open; decisions 4 and 5 open; Brevo setup waiting for the owner; S1.3b awaiting closure. <code>handoff.md</code> not updated: it still has the ISSUE-001 conflict markers, which are resolved only with the owner's approval.</p>
+
+  <h2>Owner verification</h2>
+  <ol>
+    <li>Sign in on the public site; the header shows "Your account". Open it: your name, an empty username, your email with "Only you can see this."</li>
+    <li>Type <code>Not Valid</code> as the username and save: the error on the field. Use a username another rider has: "This username is taken." on the field.</li>
+    <li>Use a free username, a home city and a few words about you; save: "Profile saved.", and the header shows any new name. Reload: the values are kept.</li>
+    <li>Signed out, open <code>/account</code>: the sign-in page, then back to the account page after signing in.</li>
+  </ol>
+
+  <h2>Next part</h2>
+  <p>S1.4-P7: Change password (current password required; other devices signed out, this one stays). Status: NOT STARTED, waiting for the owner.</p>
+</main>
+</body>
+</html>

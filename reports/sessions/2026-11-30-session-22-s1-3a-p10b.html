@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Session 22: S1.3a-P10b Grant Race Fix</title>
+<style>
+  :root { --page:#ffffff; --surface:#f5f6f7; --line:#e1e4e8; --ink:#16181b; --muted:#575c63; --success:#2f6b3d; --warning:#8a5a00; --danger:#b42318; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--page); color:var(--ink); font:16px/1.55 system-ui, sans-serif; }
+  main { max-width:56rem; margin:0 auto; padding:32px 16px 64px; }
+  h1 { font-size:2rem; line-height:1.15; margin:0 0 4px; }
+  h2 { font-size:1.25rem; margin:40px 0 12px; padding-top:16px; border-top:1px solid var(--line); }
+  .meta { color:var(--muted); margin:0 0 24px; }
+  table { width:100%; border-collapse:collapse; font-size:.9375rem; }
+  th, td { text-align:left; vertical-align:top; padding:8px 12px; border-bottom:1px solid var(--line); }
+  th { font-size:.75rem; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); background:var(--surface); }
+  code { font-size:.875em; overflow-wrap:anywhere; }
+  .ok { color:var(--success); font-weight:600; }
+  .warn { color:var(--warning); font-weight:600; }
+  ul, ol { padding-left:20px; }
+  @media (max-width: 640px) { table, thead, tbody, tr, th, td { display:block; } thead { display:none; } td { border:0; padding:4px 12px; } tr { border-bottom:1px solid var(--line); padding:8px 0; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Session 22: S1.3a-P10b Grant Race Fix</h1>
+  <p class="meta">My Ride Nepal (Node rebuild) · <time datetime="2026-11-30">30 November 2026</time> · part S1.3a-P10b · status: READY FOR OWNER VERIFICATION · backend only · Git not inspected (owner's instruction)</p>
+
+  <h2>Goal</h2>
+  <p>Fix defect D-1 found in S1.3a-P10a: a role deleted while it was being assigned to a staff member, or offered in an invitation, made the API answer 500. Authorised by the owner's "complete as MY_RIDE_NEPAL_MASTER_IMPLEMENTATION_PLAN planned", following the proposal at the end of P10a.</p>
+
+  <h2>Cause</h2>
+  <p><code>PUT /admin/staff/:id/roles</code> and <code>POST /admin/staff/invitations</code> called <code>assertCanGrant</code> (roles exist; the actor holds their permissions) <b>before</b> their transaction. A role deleted in that gap made the insert into <code>staff_account_roles</code> or <code>staff_invitation_roles</code> fail on its foreign key, reported as a 500. The stored data stayed consistent.</p>
+
+  <h2>Change</h2>
+  <ul>
+    <li><code>src/modules/admin/accounts.service.ts</code>: <code>assertCanGrant</code> reads the roles with <code>FOR KEY SHARE</code>; its comment says it must run inside the transaction that stores the grant.</li>
+    <li><code>src/modules/admin/accounts.routes.ts</code>: both routes now call it as the first step <b>inside</b> their transaction. In the invitation route the "email already has a staff account" check now runs before the grant check (both existed; only their order changed).</li>
+    <li>Effect: a role deletion or edit holds the role <code>FOR UPDATE</code>, so it and a grant are now serialised. The grant arriving second sees the role gone (400 "Unknown role.", nothing stored); the deletion arriving second sees the role held or offered (409 <code>role_in_use</code>). A grant waiting behind a role edit also checks the edited permissions, not the old ones.</li>
+    <li>Deadlock review: inside a grant transaction the only <code>FOR UPDATE</code> on a role is the last-administrator lock, taken only when <code>admin</code> is not among the granted roles, so a grant never waits on a role it has key-share locked.</li>
+    <li>No API contract, OpenAPI, database, dependency, admin or frontend change.</li>
+  </ul>
+
+  <h2>Tests</h2>
+  <table>
+    <thead><tr><th>Check</th><th>Result</th></tr></thead>
+    <tbody>
+      <tr><td>D-1 test (deletion against assignment, 8 rounds): no 5xx, consistent end state, and now only the two clean outcomes (<code>200/400</code> or <code>409/200</code>). Re-enabled (was skipped in P10a).</td><td class="ok">passed</td></tr>
+      <tr><td>New: deletion against an invitation offering the role, 8 rounds: only <code>200/400</code> or <code>409/201</code>; a refused invitation is not stored at all; a stored one still offers the existing role</td><td class="ok">passed</td></tr>
+      <tr><td>Both race tests, three separate runs (48 races)</td><td class="ok">passed every time</td></tr>
+      <tr><td>Backend <code>npm run check</code>: lint, types, format, 9 files / <b>172 tests</b> (0 skipped) including the existing grant, invitation, last-administrator concurrency and OpenAPI drift tests, build, production audit</td><td class="ok">passed; 0 vulnerabilities</td></tr>
+      <tr><td>Before the fix, the same assignment race test answered 500 (P10a run)</td><td>recorded in the P10a report</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Open items</h2>
+  <ul>
+    <li><b>D-2</b> (long names sharing 40 characters clash with a misleading message): left unchanged, because changing it would alter the approved F1 rule "409 on a clash". Known limitation unless the owner decides otherwise.</li>
+    <li><code>handoff.md</code> still has Git merge-conflict markers from the owner's Git work; not edited. This part and P10a go into the handoff once it is resolved.</li>
+  </ul>
+
+  <h2>Owner verification</h2>
+  <ol>
+    <li>In <code>backend/</code>, with Docker running: <code>npm test</code>. Expected: 172 passed, none skipped.</li>
+    <li>Optional: <code>npx vitest run tests/auth-staff.test.ts -t "races"</code> a few times: 2 passed each time.</li>
+    <li>Read the change in <code>assertCanGrant</code> and the two call sites.</li>
+  </ol>
+
+  <h2>Next part</h2>
+  <p>S1.3a-P10: final review and handoff for S1.3a (diff and secrets review, docs against behaviour, closure report). Status: NOT STARTED, waiting for the owner.</p>
+</main>
+</body>
+</html>

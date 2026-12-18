@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Session 23: S1.4-P2 Sign Up</title>
+<style>
+  :root { --page:#ffffff; --surface:#f5f6f7; --line:#e1e4e8; --ink:#16181b; --muted:#575c63; --success:#2f6b3d; --warning:#8a5a00; --danger:#b42318; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--page); color:var(--ink); font:16px/1.55 system-ui, sans-serif; }
+  main { max-width:56rem; margin:0 auto; padding:32px 16px 64px; }
+  h1 { font-size:2rem; line-height:1.15; margin:0 0 4px; }
+  h2 { font-size:1.25rem; margin:40px 0 12px; padding-top:16px; border-top:1px solid var(--line); }
+  .meta { color:var(--muted); margin:0 0 24px; }
+  table { width:100%; border-collapse:collapse; font-size:.9375rem; }
+  th, td { text-align:left; vertical-align:top; padding:8px 12px; border-bottom:1px solid var(--line); }
+  th { font-size:.75rem; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); background:var(--surface); }
+  code { font-size:.875em; overflow-wrap:anywhere; }
+  .ok { color:var(--success); font-weight:600; }
+  .warn { color:var(--warning); font-weight:600; }
+  ul, ol { padding-left:20px; }
+  @media (max-width: 640px) { table, thead, tbody, tr, th, td { display:block; } thead { display:none; } td { border:0; padding:4px 12px; } tr { border-bottom:1px solid var(--line); padding:8px 0; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Session 23: S1.4-P2 Sign Up</h1>
+  <p class="meta">My Ride Nepal (Node rebuild) · <time datetime="2026-12-03">3 December 2026</time> · part S1.4-P2 · status: READY FOR OWNER VERIFICATION · frontend, backend E2E script and documents · no Docker, no Git activity</p>
+
+  <h2>Approval and decision</h2>
+  <ul>
+    <li>Approved by the owner ("ok go to next part S1.4-P2").</li>
+    <li>Asked before implementing, because it blocked the browser tests: registration is limited to 5 per hour per IP. Owner's answer: <b>E2E rider fixtures</b> (the limit stays unchanged).</li>
+  </ul>
+
+  <h2>Outcome</h2>
+  <ul>
+    <li><b>/sign-up</b> (from the header's "Create an account"): your name (2–60, shown to other riders), email address (never shown to other riders), choose a password (12–128, a passphrase works well). Checked before sending, with the error summary linking to each field; the API's field errors (for example a breached password) land on their fields; too many attempts and an unreachable server keep what was typed.</li>
+    <li><b>The same answer for every address (D2):</b> "Check your email. We sent a message to … Open the link in it to continue." The API answers 202 in both cases; a new address gets the confirmation link (24 h), an existing one an email saying someone tried, with a reset link. Focus moves to the answer's heading; the password is cleared from the page's state once sent.</li>
+    <li>A signed-in rider who opens <code>/sign-up</code> is told they are already signed in.</li>
+    <li>Locale: not shown (decision 3 still open); the API's default <code>en</code> is used.</li>
+  </ul>
+
+  <h2>E2E rider fixtures</h2>
+  <ul>
+    <li><code>backend/scripts/e2e-rider-fixtures.ts</code> (<code>npm run e2e:rider-fixtures</code>): confirmed riders per browser project, named per purpose (<code>header</code>, <code>existing</code>); the staff fixtures' safeguards (E2E database only; file outside any repository, new, mode 0600; prints only path and counts).</li>
+    <li>Frontend: <code>e2e/fixtures.ts</code>, <code>e2e/global-setup.ts</code> (requires the file; mode 0600 checked on POSIX systems; on Windows, which has no POSIX modes, the file must sit in the user's own temporary folder), <code>e2e/global-teardown.ts</code> (deletes it); CI creates it before the tests and deletes it again after (frontend CI). The P1 header test now uses a fixture rider instead of registering.</li>
+    <li class="warn">CI dependency: the frontend CI starts the backend from <code>develop</code>, so the fixture script must be on the backend's <code>develop</code> before the frontend browser tests can pass in CI.</li>
+  </ul>
+
+  <h2>Files</h2>
+  <ul>
+    <li>Frontend, added: <code>src/features/account/SignUpForm.tsx</code>, <code>src/pages/sign-up/SignUpPage.tsx</code>, <code>SignUpPage.test.tsx</code>, <code>e2e/sign-up.spec.ts</code>, <code>e2e/fixtures.ts</code>, <code>e2e/global-teardown.ts</code>.</li>
+    <li>Frontend, modified: <code>src/app/routes.tsx</code>, <code>src/i18n/en.ts</code>, <code>e2e/global-setup.ts</code>, <code>e2e/helpers.ts</code> (<code>signInThroughApi</code> replaces register-and-sign-in), <code>e2e/header.spec.ts</code> (fixture rider), <code>playwright.config.ts</code> (teardown), <code>.github/workflows/ci.yml</code> (fixtures).</li>
+    <li>Backend: <code>scripts/e2e-rider-fixtures.ts</code> (added), <code>package.json</code> (script), <code>docs/architecture/TECHNICAL_DECISIONS.md</code>, <code>docs/architecture/REQUIREMENTS_INVENTORY.md</code> (J2), this report. No API or database change.</li>
+  </ul>
+
+  <h2>Verification</h2>
+  <table>
+    <thead><tr><th>Check</th><th>Result</th></tr></thead>
+    <tbody>
+      <tr><td>Component tests (6): field checks and summary; trimmed body, answer with focus, password cleared; identical answer for a new and an existing address; breached-password refusal on the field; rate limit and unreachable server keep the input; signed-in notice</td><td class="ok">6 passed (frontend total 17)</td></tr>
+      <tr><td>Frontend and backend <code>npm run check</code></td><td class="ok">passed (17 and 172 tests); 0 vulnerabilities</td></tr>
+      <tr><td><b>Browser tests, run locally</b> (native PostgreSQL and Mailpit, E2E API with <code>APP_URL=http://localhost:4273</code>, worker, rider fixtures; no Docker), Chromium, Firefox, mobile: sign-up from the header (axe, 360 px, summary focus and links), the real confirmation email from Mailpit with a link to this origin, the password in no URL, storage or page; the existing-address answer identical, with the "someone tried" email (Chromium only, registration budget); header with a fixture rider; smoke</td><td class="ok">first run: 18 passed, 1 failed (test assumption: the uppercase heading in rendered text; fixed to compare text content), 2 skipped by design; that test then passed alone; <b>clean full run after restarting the API: 19 passed, 2 skipped by design</b>; fixture file deleted after each run</td></tr>
+      <tr><td>WebKit; CI</td><td class="warn">WebKit runs in CI only; CI result pending (needs the backend script on <code>develop</code>)</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Known issues</h2>
+  <ul>
+    <li>The header's "Sign in" and the sign-up page's "Sign in" link lead to the not-found page until P4; the confirmation link in the email until P3.</li>
+    <li>Locally, a second full browser run within an hour needs the E2E API restarted (the registration counter is in memory).</li>
+    <li>Decisions 3–5 open; ISSUE-001 and ISSUE-002 open; S1.3b awaiting closure.</li>
+  </ul>
+
+  <h2>Owner verification</h2>
+  <ol>
+    <li>Start the API (and the worker and Mailpit for emails) and the site (<code>npm run dev</code> in <code>frontend/</code>); press "Create an account".</li>
+    <li>Send the empty form: the summary lists three fields. Fill it in with a new address: "Check your email"; Mailpit (http://localhost:8035) shows "Confirm your email address".</li>
+    <li>Repeat with the same address: the page says exactly the same; Mailpit shows "Someone tried to register with your email address".</li>
+  </ol>
+
+  <h2>Next part</h2>
+  <p>S1.4-P3: Email confirmation (the link page, resend, and the banner for unconfirmed riders). It needs sign-in (P4) for the banner and resend; the plan lists P3 before P4, so P3 would sign riders in through the API in its tests, or P4 can come first: owner's choice. Status: NOT STARTED.</p>
+</main>
+</body>
+</html>

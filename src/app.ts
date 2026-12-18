@@ -4,17 +4,24 @@ import helmet from 'helmet';
 import { pinoHttp } from 'pino-http';
 import type { Logger } from 'pino';
 import type { MailMessage } from './common/mail.js';
-import { DEFAULT_AUTH_LIMITS, type AppContext, type AuthLimits } from './context.js';
+import {
+  DEFAULT_AUTH_LIMITS,
+  type AppContext,
+  type AuthLimits,
+  type RiderEmailVerification,
+} from './context.js';
 import type { Database } from './database/client.js';
 import { errorHandler, notFound } from './middleware/errors.js';
 import { apiRateLimit, originCheck } from './middleware/security.js';
 import { noBreachCheck, type BreachCheck } from './modules/auth/password.js';
 import { csrfCheck, sessionMiddleware } from './modules/auth/sessions.js';
 import { buildOpenApi } from './modules/docs/openapi.js';
+import { maintenanceGate } from './modules/settings/maintenance.js';
 import { buildApi } from './routes.js';
 
 export interface AppOptions {
   database: Database;
+  mediaRoot?: string;
   logger: Logger;
   allowedOrigins: string[];
   rateLimitPerMinute: number;
@@ -23,11 +30,14 @@ export interface AppOptions {
   appUrl: string;
   adminUrl: string;
   ipHmacSecret: string;
+  rateLimitSecret?: string;
   mfaEncryptionKey: string;
   /** Queues an email for the worker. */
   sendMail: (m: MailMessage) => Promise<unknown>;
   breachCheck?: BreachCheck;
   authLimits?: Partial<AuthLimits>;
+  /** Defaults to `required`; loadEnv only allows `local-demo` on a local machine. */
+  riderEmailVerification?: RiderEmailVerification;
 }
 
 export function createApp(options: AppOptions) {
@@ -50,13 +60,22 @@ export function createApp(options: AppOptions) {
   app.use(
     helmet({ contentSecurityPolicy: { directives: { defaultSrc: ["'none'"], frameAncestors: ["'none'"] } } }),
   );
-  app.use('/api', apiRateLimit(options.rateLimitPerMinute));
+  app.use(
+    '/api',
+    apiRateLimit(
+      options.rateLimitPerMinute,
+      options.database.db,
+      options.rateLimitSecret ?? options.ipHmacSecret,
+    ),
+  );
   app.use(express.json({ limit: '100kb' }));
   app.use(originCheck(options.allowedOrigins));
 
   const ctx: AppContext = {
     database: options.database,
+    mediaRoot: options.mediaRoot,
     ipSecret: options.ipHmacSecret,
+    rateLimitSecret: options.rateLimitSecret,
     mfaKey: options.mfaEncryptionKey,
     appUrl: options.appUrl.replace(/\/$/, ''),
     adminUrl: options.adminUrl.replace(/\/$/, ''),
@@ -65,7 +84,9 @@ export function createApp(options: AppOptions) {
     sendMail: options.sendMail,
     breachCheck: options.breachCheck ?? noBreachCheck,
     limits: { ...DEFAULT_AUTH_LIMITS, ...options.authLimits },
+    riderEmailVerification: options.riderEmailVerification ?? 'required',
   };
+  app.use('/api/v1', maintenanceGate(ctx));
   app.use(sessionMiddleware(ctx));
   app.use(csrfCheck);
 

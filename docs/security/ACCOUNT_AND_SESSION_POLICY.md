@@ -154,7 +154,7 @@ Proved by `tests/jobs.test.ts` (ciphertext only in the table; wrong key, altered
 | rider and staff sign-in | 5 per minute | email + IP |
 | rider sign-up | 5 per hour | IP |
 | forgot password | 5 per 10 minutes | email + IP |
-| staff password reset (`password/reset`) | **30 per 10 minutes**, its own counter (owner, 2026-11-29, E3: the body has no email, so the recovery key collapsed to the IP) | IP |
+| rider and staff password reset (`password/reset`) | **30 per 10 minutes per endpoint**, separate from the forgot-password counter | IP |
 | staff set-up link (`enrolment/start`), invitation acceptance | **30 per 10 minutes, each endpoint its own counter** (owner, 2026-11-29: several people behind one office IP must be able to enrol; the 256-bit single-use tokens make guessing pointless) | IP |
 | MFA codes, password confirmation, password change, confirmation resend | 5 per minute | session |
 | everything under `/api` | `RATE_LIMIT_PER_MINUTE` (120) | IP |

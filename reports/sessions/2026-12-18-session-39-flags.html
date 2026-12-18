@@ -1,0 +1,6 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Service observation flags</title>
+<main><h1>18 December 2026 · Review after publication</h1>
+<p>Riders can flag a misleading or dangerous service note. One open flag is allowed per rider per note. Danger or three open flags place a note in priority review. An independent reviewer can keep it published, request correction or reject it. The decision goes to reporters without author feedback or identities.</p>
+<p>Migration 0018 was applied locally. The synthetic restore passed with 19 migrations, 53 tables and two roles. No production changes.</p>
+<p>Six rider browser checks included a mocked flag-form request and real submission and revision. Three staff checks exercised publication, flagging from another account and removal for correction against the isolated API. Authenticated browser capture was off. The initial browser test needed separate sessions for the two riders.</p>
+<p>Application rate limits are unchanged. The shared test client for the staff suite now has a 2,000-request allowance per minute after hitting 1,000. Check the <a href="../../docs/RELEASE_READINESS.md">release review</a> for outstanding work.</p></main></html>

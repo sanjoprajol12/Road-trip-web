@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Session 23: S1.4-P5 Password Reset</title>
+<style>
+  :root { --page:#ffffff; --surface:#f5f6f7; --line:#e1e4e8; --ink:#16181b; --muted:#575c63; --success:#2f6b3d; --warning:#8a5a00; --danger:#b42318; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--page); color:var(--ink); font:16px/1.55 system-ui, sans-serif; }
+  main { max-width:56rem; margin:0 auto; padding:32px 16px 64px; }
+  h1 { font-size:2rem; line-height:1.15; margin:0 0 4px; }
+  h2 { font-size:1.25rem; margin:40px 0 12px; padding-top:16px; border-top:1px solid var(--line); }
+  .meta { color:var(--muted); margin:0 0 24px; }
+  table { width:100%; border-collapse:collapse; font-size:.9375rem; }
+  th, td { text-align:left; vertical-align:top; padding:8px 12px; border-bottom:1px solid var(--line); }
+  th { font-size:.75rem; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); background:var(--surface); }
+  code { font-size:.875em; overflow-wrap:anywhere; }
+  .ok { color:var(--success); font-weight:600; }
+  .warn { color:var(--warning); font-weight:600; }
+  ul, ol { padding-left:20px; }
+  @media (max-width: 640px) { table, thead, tbody, tr, th, td { display:block; } thead { display:none; } td { border:0; padding:4px 12px; } tr { border-bottom:1px solid var(--line); padding:8px 0; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Session 23: S1.4-P5 Password Reset</h1>
+  <p class="meta">My Ride Nepal (Node rebuild) · <time datetime="2026-12-03">3 December 2026</time> · part S1.4-P5 · status: READY FOR OWNER VERIFICATION · frontend, backend E2E script and documents · no Docker, no Git activity · approved by the owner ("S1.4-P5")</p>
+
+  <h2>Also in this session: development email (owner request)</h2>
+  <p>Before P5 the owner asked to set up SMTP in <code>backend/.env</code> (development only, git-ignored): Brevo relay <code>smtp-relay.brevo.com:587</code> with the login moved into <code>SMTP_USER</code>/<code>SMTP_PASSWORD</code> (the commented copy removed), and a note on returning to Mailpit. <code>SMTP_HOST</code> had been empty, which stopped the API and worker from starting. A login check (no email sent) was refused by Brevo: <code>525 5.7.1 Unauthorized IP address</code>. Waiting for the owner: authorise the IP in Brevo, check the key (it looks shorter than Brevo SMTP keys usually are), give a verified sender for <code>MAIL_FROM</code>, and consider rotating the key (it was pasted into the conversation). <code>.env.e2e</code> stays on Mailpit.</p>
+
+  <h2>Outcome</h2>
+  <ul>
+    <li><b>/forgot-password</b> (from the sign-in page): an email field; the same answer for every address (J4): "If an account uses this address, a link … is on its way. It works once, within 30 minutes." Focus moves to the answer; nothing on the page shows whether an account exists.</li>
+    <li><b>/reset-password</b>, the emailed link. B9: <code>/reset-password</code> added to the link capture, so the token leaves the address bar before the router starts; it waits in a ref until the reset is accepted or refused as invalid, so a corrected password can be sent again (the API checks the password before using the token). Password 12–128, checked before sending; the API's field errors on the field.</li>
+    <li>After a reset: "Password changed", every device signed out (the API ends every session and clears this device's cookie; the page shows the signed-out state), "Go to sign-in". A used, expired or superseded link: "This reset link cannot be used" with "Ask for a new link"; the page without a link says to open the email.</li>
+  </ul>
+
+  <h2>Defect found: D-4 (ISSUE-003)</h2>
+  <p class="warn">Rider resets share one rate-limit counter of 5 per 10 minutes per IP: the reset request has no email, so the email-and-IP key collapses to the IP. People behind one shared address compete for 5 resets. The same problem was fixed for staff in S1.2b (E3). Not changed here (backend, outside this part); recorded in <code>backend/reports/issues/ISSUE-003-rider-reset-rate-limit.md</code> with the proposed fix. The browser tests keep to 5 resets per run.</p>
+
+  <h2>Files</h2>
+  <ul>
+    <li>Frontend, added: <code>src/features/account/ForgotPassword.tsx</code>, <code>ResetPassword.tsx</code>, <code>src/pages/forgot-password/ForgotPasswordPage.tsx</code>, <code>src/pages/reset-password/ResetPasswordPage.tsx</code> and its test, <code>e2e/reset-password.spec.ts</code>.</li>
+    <li>Frontend, modified: <code>src/app/routes.tsx</code>, <code>src/i18n/en.ts</code>, <code>src/features/account/link-token.ts</code> (reset path), <code>session.ts</code> (forgot, reset), <code>e2e/fixtures.ts</code>.</li>
+    <li>Backend: <code>scripts/e2e-rider-fixtures.ts</code> (rider <code>reset</code>), <code>docs/architecture/REQUIREMENTS_INVENTORY.md</code> (J4), <code>reports/issues/ISSUE-003-rider-reset-rate-limit.md</code>, this report; <code>.env</code> (development email, git-ignored). No API or database change.</li>
+  </ul>
+
+  <h2>Verification</h2>
+  <table>
+    <thead><tr><th>Check</th><th>Result</th></tr></thead>
+    <tbody>
+      <tr><td>Component tests (6): forgot (field check; identical answer for a known and an unknown address, focus, trimmed body; rate limit); reset (token from the link, address bar cleaned, password checks, body, signed-out state, the token nowhere in the page; token kept after a refused password and sent again; used link; no link)</td><td class="ok">6 passed; frontend total 44</td></tr>
+      <tr><td>Frontend and backend <code>npm run check</code></td><td class="ok">passed: frontend 44 tests and build, backend 172 tests; 0 vulnerabilities</td></tr>
+      <tr><td><b>Browser tests, run locally</b> (no Docker; Chromium, Firefox, mobile): from the sign-in page to forgot (axe, 360 px), the answer not naming the address, the real email from Mailpit, the link opened with the address bar cleaned, a short password refused before sending, the reset, B9 leak checks (storage, page, console, every URL; the token only in the reset request body), another signed-in device signed out, the old password refused and the new one working; the used link refused (Chromium); the page without a link; plus every earlier spec</td><td class="ok">40 passed, 2 skipped by design, on the first run; fixture file deleted afterwards</td></tr>
+      <tr><td>WebKit; CI</td><td class="warn">CI only; pending (needs the updated fixture script on the backend's <code>develop</code>)</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Known issues</h2>
+  <ul>
+    <li>ISSUE-003 (D-4) open; Brevo setup waiting for the owner; decisions 3–5 open; ISSUE-001 and ISSUE-002 open; S1.3b awaiting closure.</li>
+  </ul>
+
+  <h2>Owner verification</h2>
+  <ol>
+    <li>On the sign-in page press "Forgot your password?", enter an address: the same answer whether or not it has an account.</li>
+    <li>Open the reset link (Mailpit, or your inbox once Brevo works): the address bar shows <code>/reset-password</code> without the token; choose a new password: "Password changed"; any other signed-in device is signed out.</li>
+    <li>Sign in with the new password; open the same link again: "This reset link cannot be used".</li>
+  </ol>
+
+  <h2>Next part</h2>
+  <p>S1.4-P6: Profile (display name, username with the "taken" error on the field, home city, bio). Status: NOT STARTED, waiting for the owner. Decision 3 (the language setting) applies to it.</p>
+</main>
+</body>
+</html>

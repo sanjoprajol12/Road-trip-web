@@ -121,6 +121,9 @@ export const staffAccounts = pgTable(
   'staff_accounts',
   {
     id: id(),
+    linkedUserId: uuid()
+      .unique()
+      .references(() => users.id, { onDelete: 'set null' }),
     email: text().notNull(),
     passwordHash: text().notNull(),
     name: text().notNull(),

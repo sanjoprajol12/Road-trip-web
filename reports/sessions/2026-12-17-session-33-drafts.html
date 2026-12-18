@@ -1,0 +1,6 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Session 33 · Rider reports</title>
+<main><h1>17 December 2026 · Rider reports</h1>
+<p>Migration 0016 adds same-route journeys, processed photos and opt-in preferences. Only the author can see drafts. Reviewers can see submitted photos. Public visibility requires publication.</p>
+<h2>Local evidence</h2><p>Type checking, lint, build and npm test passed across all three apps. 215 API, 145 rider and 151 staff tests passed. Playwright compare and trips passed 18 cases and settings passed three across Chromium, mobile emulation and Firefox. Authenticated capture disabled. Firefox keyboard activation passed after a click timeout.</p>
+<p>python3 scripts/restore-rehearsal.py restored 17 migrations and 51 tables. node scripts/monitor.mjs --benchmark sampled local endpoints. systemd-analyze verify passed without installation.</p>
+<p>SMTP deferred. No deployment. Review storage, retention, staging load, alert delivery and real content before release. <a href="../../docs/RELEASE_READINESS.md">Release checks</a></p></main></html>
