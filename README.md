@@ -8,6 +8,21 @@ Express 5 + TypeScript (6.0) + Drizzle ORM + PostgreSQL 18. Independent app: its
 - Docker, for the local database and mail server. This project owns them:
   `cp .env.infra.example .env.infra` (set three passwords), then `npm run db:up` (PostgreSQL 18 + PostGIS on 127.0.0.1:5442, Mailpit on 8035/1035). `npm run db:down` stops them; `bash scripts/dev-infra.sh reset` deletes the local data. `database/init.sh` creates the roles and databases on first start.
 
+## Local MailHog option
+
+For an existing loopback MailHog instance, use SMTP_HOST=127.0.0.1, SMTP_PORT=1025,
+SMTP_SECURE=false and blank SMTP_USER and SMTP_PASSWORD in the private .env file.
+Set MAIL_FROM to the complete display name and address. Node reads it literally.
+Keep RIDER_EMAIL_VERIFICATION_MODE=required. The .env.example defaults still target Mailpit.
+
+Start the API and one `npm run worker` with the updated environment. After
+`npm run build`, run `node --env-file=.env scripts/check-mailhog.mjs`.
+This queues two labeled previews in myridenepal_dev and verifies HTML and text
+delivery in [MailHog](http://127.0.0.1:8025). Preview buttons open sign-up
+and password recovery. Real one-time links are issued only by the account flows.
+Keep the inbox private because it can contain account links.
+Demo accounts still need to verify ownership.
+
 ## Setup
 
 ```bash

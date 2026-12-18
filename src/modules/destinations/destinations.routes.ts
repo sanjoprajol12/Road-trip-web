@@ -1,4 +1,5 @@
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { segments, services } from '../roads/roads.table.js';
+import { and, asc, eq, sql, or } from 'drizzle-orm';
 import { z } from 'zod';
 import type { ApiRegistry } from '../../http/api.js';
 import type { AppContext } from '../../context.js';
@@ -162,6 +163,18 @@ export function registerDestinations(api: ApiRegistry, ctx: AppContext) {
     response: ok,
     handler: async ({ req, params: { id } }) => {
       await db.transaction(async (tx) => {
+        await tx.select({ id: d.id }).from(d).where(eq(d.id, id)).for('update');
+        const [route] = await tx
+          .select({ id: segments.id })
+          .from(segments)
+          .where(or(eq(segments.origin, id), eq(segments.end, id)))
+          .limit(1);
+        const [service] = await tx
+          .select({ id: services.id })
+          .from(services)
+          .where(eq(services.destinationId, id))
+          .limit(1);
+        if (route || service) throw new AppError(409, 'conflict', 'Destination still in use.');
         const [row] = await tx
           .delete(d)
           .where(and(eq(d.id, id), eq(d.published, false)))

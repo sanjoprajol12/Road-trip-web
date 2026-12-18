@@ -40,7 +40,8 @@ import {
 import { DEFAULT_AUTH_LIMITS } from '../src/context.js';
 import { buildTestApp } from './helpers.js';
 
-const { app, database, mails, env } = buildTestApp();
+// This file shares one loopback client across 94 cases and can exceed 1,000 requests in a minute.
+const { app, database, mails, env } = buildTestApp({ rateLimitPerMinute: 2000 });
 const { db } = database;
 afterAll(() => database.pool.end());
 
@@ -2284,4 +2285,681 @@ it('keeps claim decisions independent, private and protected against self-review
     },
   ]);
   expect(JSON.stringify(list.body)).not.toContain(reviewer.a.id);
+});
+
+it('publishes routes with real geometry, moderates road reports and isolates inboxes', async () => {
+  const { b } = await admin();
+  const key = 'road-' + randomUUID();
+  async function createPlace(index: number) {
+    const place = {
+      name: key + index,
+      slug: key + index,
+      province: 'Bagmati',
+      district: 'Kathmandu',
+      locality: 'Kathmandu',
+      description: 'A test destination',
+      latitude: 27.7,
+      longitude: 85.3 + index / 100,
+      facts: [],
+      imageId: null,
+      published: true,
+    };
+    return (await b.post('/api/v1/admin/destinations', place).expect(200)).body.data.id as string;
+  }
+  const origin = await createPlace(0),
+    end = await createPlace(1);
+  const path = '/api/v1/admin/routes';
+  const segment = {
+    origin,
+    end,
+    km: null,
+    minutes: null,
+    surface: 'Paved',
+    track: [
+      [85.3, 27.7],
+      [85.31, 27.7],
+    ],
+  };
+  const route = {
+    name: key,
+    slug: key,
+    difficulty: 'easy',
+    season: null,
+    published: true,
+    segments: [segment],
+  };
+  await b
+    .post(path, {
+      ...route,
+      segments: [
+        {
+          ...segment,
+          track: [
+            [27.7, 85.3],
+            [27.7, 85.31],
+          ],
+        },
+      ],
+    })
+    .expect(400);
+  const id = (await b.post(path, route).expect(200)).body.data.id;
+  const services = '/api/v1/admin/services';
+  await b
+    .post(services, {
+      destinationId: origin,
+      name: 'Test station',
+      kind: 'fuel',
+      latitude: 27.7,
+      longitude: 85.3,
+      source: 'Test source',
+      confirmed: '2025-01-01',
+    })
+    .expect(200);
+  const url = '/api/v1/routes/' + key;
+  const detail = (await request(app).get(url).expect(200)).body.data;
+  expect(detail.km).toBeCloseTo(0.98, 1);
+  expect(detail.minutes).toBeNull();
+  expect(detail.services).toHaveLength(1);
+  const u = await rider();
+  await request(app)
+    .post('/api/v1/auth/email/verify')
+    .send({ token: tokenFrom(mails, u.email, '/verify-email') })
+    .expect(200);
+  const person = browser(app);
+  person.keep(await person.post('/api/v1/auth/login', { email: u.email, password: PASSWORD }).expect(200));
+  const tripsPath = '/api/v1/me/trips';
+  const date = '2027-02-01';
+  const stop = {
+    date,
+    name: 'Morning',
+    kind: 'route',
+    reference: id,
+    overnight: false,
+    route: { id, version: 1 },
+  };
+  const itinerary = {
+    name: 'Ride',
+    start: date,
+    end: date,
+    plan: { motorcycle: '', notes: '', budget: 0, checklist: [], costs: [], stops: [stop] },
+  };
+  const tripPath = tripsPath + '/' + (await person.post(tripsPath, itinerary).expect(200)).body.data.id;
+  const info = (await person.get(tripPath).expect(200)).body.data.routes;
+  expect(info).toMatchObject([{ reference: id, slug: key, legs: [{ minutes: null }] }]);
+  expect(info[0].legs[0]).not.toHaveProperty('track');
+  const update = (changes: Record<string, unknown>) =>
+    person.patch(tripPath, {
+      ...itinerary,
+      version: 1,
+      plan: { ...itinerary.plan, stops: [{ ...stop, ...changes }] },
+    });
+  await update({ route: { id, version: 99 } }).expect(409);
+  await update({ kind: 'segment' }).expect(409);
+  await update({ kind: 'destination', reference: detail.segments[0].id }).expect(409);
+  await person
+    .patch(tripPath, { ...itinerary, version: 1, plan: { ...itinerary.plan, stops: [stop, stop] } })
+    .expect(400);
+  await update({ kind: 'segment', reference: detail.segments[0].id }).expect(200);
+  expect((await person.get(tripPath).expect(200)).body.data.routes[0].reference).toBe(detail.segments[0].id);
+  const matchUrl = '/api/v1/route-matches?experience=easy&hours=3&days=1&km=50&start=' + key + '0';
+  expect(
+    (
+      await request(app)
+        .get(matchUrl)
+        .expect('cache-control', /no-store/)
+        .expect(200)
+    ).body.data,
+  ).toEqual([]);
+  const alt = {
+    ...route,
+    seasons: ['winter'],
+    interests: ['heritage'],
+    slug: key + '-alt',
+    segments: [{ ...segment, minutes: 10 }],
+  };
+  await b.post(path, alt).expect(200);
+  expect(
+    (
+      await request(app)
+        .get(matchUrl)
+        .expect('cache-control', /no-store/)
+        .expect(200)
+    ).body.data,
+  ).toMatchObject([{ slug: alt.slug, minutes: 10 }]);
+  expect(
+    (
+      await request(app)
+        .get(matchUrl + '&season=summer')
+        .expect(200)
+    ).body.data,
+  ).toEqual([]);
+  expect(
+    (
+      await request(app)
+        .get(matchUrl + '&season=winter&interest=heritage')
+        .expect(200)
+    ).body.data,
+  ).toMatchObject([{ slug: alt.slug, interests: ['heritage'] }]);
+  const mine = '/api/v1/me/road-reports';
+  const input = { condition: 'dangerous', note: 'Test road conditions', observed: '2025-01-02' };
+  const reportId = (
+    await person.post(mine, { ...input, draft: true, segmentId: detail.segments[0].id }).expect(200)
+  ).body.data.id;
+  await request(app)
+    .get(url + '/reports')
+    .expect(200, { data: [] });
+  const decision = '/api/v1/admin/road-reports/' + reportId + '/decision';
+  const version = async () => (await person.get(mine).expect(200)).body.data[0].updatedAt;
+  const draftPath = mine + '/' + reportId;
+  const before = await version();
+  const photos = draftPath + '/photos';
+  const image = await sharp({ create: { width: 30, height: 20, channels: 3, background: '#2e255e' } })
+    .jpeg()
+    .withMetadata()
+    .toBuffer();
+  const outsider = await verifiedMember();
+  await outsider.b.put(draftPath, { ...input, updatedAt: before }).expect(404);
+  await outsider.b.delete(draftPath).expect(404);
+  const photo = (
+    await person
+      .post(photos)
+      .field('alt', 'Road bend')
+      .field('credit', 'Test rider')
+      .attach('image', image, 'ride.jpg')
+      .expect(200)
+  ).body.data.id;
+  const photoPath = '/ride-photos/' + photo;
+  await request(app)
+    .get('/api/v1' + photoPath)
+    .expect(404);
+  await b.get('/api/v1/admin' + photoPath).expect(404);
+  await outsider.b.get('/api/v1/me' + photoPath).expect(404);
+  const ownPhoto = await person.get('/api/v1/me' + photoPath).expect(200);
+  expect((await sharp(ownPhoto.body).metadata()).exif).toBeUndefined();
+  expect(
+    (await b.get('/api/v1/admin/road-reports').expect(200)).body.data.some(
+      (r: { id: string }) => r.id === reportId,
+    ),
+  ).toBe(false);
+  await person.put(draftPath, { ...input, updatedAt: before }).expect(409);
+  await person.put(draftPath, { ...input, updatedAt: await version(), journey: [randomUUID()] }).expect(400);
+
+  const experience = {
+    bike: 'Test bike',
+    cc: 200,
+    days: 2,
+    expenses: 2000,
+    story: 'A detailed ride from the valley to the second checkpoint.',
+    problems: 'Rain',
+    lessons: 'Check the forecast',
+    observations: { fuel: 'Fuel stop closed before sunset', hindsight: 'Carry water for the climb' },
+  };
+  await person
+    .put(draftPath, {
+      ...input,
+      updatedAt: await version(),
+      experience: { ...experience, observations: { fuel: 'x'.repeat(501) } },
+    })
+    .expect(400);
+  await person.put(mine + '/' + reportId, { ...input, experience: { ...experience, days: 0 } }).expect(400);
+  const extraRoute = { ...route, name: key + ' extension', slug: key + '-extension' };
+  const extraId = (await b.post(path, extraRoute).expect(200)).body.data.id;
+  const extraUrl = '/api/v1/routes/' + extraRoute.slug;
+  const extraSegment = (await request(app).get(extraUrl).expect(200)).body.data.segments[0].id;
+  await person
+    .put(mine + '/' + reportId, {
+      ...input,
+      updatedAt: await version(),
+      journey: [detail.segments[0].id, extraSegment],
+      experience,
+      note: 'Revised test conditions',
+    })
+    .expect(200);
+  await b.get('/api/v1/admin' + photoPath).expect(200);
+  await request(app)
+    .get('/api/v1' + photoPath)
+    .expect(404);
+  await person.delete(photos + '/' + photo).expect(404);
+  await person.put(draftPath, { ...input, draft: true, updatedAt: await version() }).expect(409);
+  await person.delete(draftPath).expect(404);
+  await b.post(decision, { status: 'published', updatedAt: before }).expect(409);
+  await b.post(decision, { status: 'published', updatedAt: await version() }).expect(400);
+  await b
+    .post(decision, { status: 'published', photosReviewed: true, updatedAt: await version() })
+    .expect(200);
+  await request(app)
+    .get('/api/v1' + photoPath)
+    .expect('Content-Type', /image\/webp/)
+    .expect(200);
+  const published = (
+    await request(app)
+      .get(url + '/reports')
+      .expect(200)
+  ).body.data;
+  expect(published).toMatchObject([
+    {
+      experience,
+      photos: [{ credit: 'Test rider' }],
+      journey: [
+        { id: detail.segments[0].id, route: key },
+        { id: extraSegment, route: extraRoute.name },
+      ],
+      supportingRiders: 0,
+      outdated: true,
+      status: 'published',
+      note: 'Revised test conditions',
+    },
+  ]);
+  await person.put(mine + '/' + reportId, input).expect(404);
+  const flag = mine + '/' + reportId + '/flag';
+  const concern = { kind: 'dangerous' };
+  await person.post(flag, concern).expect(404);
+  const first = await verifiedMember();
+  for (const condition of ['dangerous', 'dangerous', 'rough']) {
+    const peer = (
+      await first.b.post(mine, { ...input, condition, segmentId: detail.segments[0].id }).expect(200)
+    ).body.data.id;
+    const v = (await first.b.get(mine).expect(200)).body.data.find((r: { id: string }) => r.id === peer);
+    await b
+      .post('/api/v1/admin/road-reports/' + peer + '/decision', {
+        status: 'published',
+        updatedAt: v.updatedAt,
+      })
+      .expect(200);
+  }
+  expect(
+    (
+      await request(app)
+        .get(url + '/reports')
+        .expect(200)
+    ).body.data.find((r: { id: string }) => r.id === reportId),
+  ).toMatchObject({ supportingRiders: 1, conflictingRiders: 1 });
+  await first.b.post(flag, concern).expect(200);
+  await first.b.post(flag, concern).expect(409);
+  expect((await first.b.post('/api/v1/me/export').expect(200)).body.data.submittedFlags).toMatchObject([
+    { reportId, kind: 'dangerous' },
+  ]);
+  expect((await person.post('/api/v1/me/export').expect(200)).body.data.submittedFlags).toEqual([]);
+  for (let i = 0; i < 2; i++) await (await verifiedMember()).b.post(flag, { kind: 'misleading' }).expect(200);
+  const queued = (await b.get('/api/v1/admin/road-reports').expect(200)).body.data.find(
+    (r: { id: string }) => r.id === reportId,
+  );
+  expect(queued).toMatchObject({ openFlags: 3, dangerFlags: 1 });
+  expect(
+    (
+      await request(app)
+        .get(url + '/reports')
+        .expect(200)
+    ).body.data[0],
+  ).not.toHaveProperty('openFlags');
+  expect((await b.get('/api/v1/admin/overview').expect(200)).body.data.flagged).toBeGreaterThan(0);
+  await b.post(decision, { status: 'published', updatedAt: published[0].updatedAt }).expect(409);
+  await b
+    .post(decision, { status: 'published', photosReviewed: true, updatedAt: queued.updatedAt })
+    .expect(200);
+  expect(
+    (await b.get('/api/v1/admin/road-reports').expect(200)).body.data.some(
+      (r: { id: string }) => r.id === reportId,
+    ),
+  ).toBe(false);
+  const inbox = '/api/v1/me/notifications';
+  expect((await first.b.get(inbox).expect(200)).body.data[0]).toMatchObject({
+    kind: 'report_flag',
+    subjectId: reportId,
+    status: 'published',
+  });
+  const notices = (await person.get(inbox).expect(200)).body.data;
+  expect(notices[0].subjectId).toBe(reportId);
+  await person.post(inbox + '/' + notices[0].id + '/read').expect(200);
+  const other = await rider(),
+    second = browser(app);
+  second.keep(
+    await second.post('/api/v1/auth/login', { email: other.email, password: PASSWORD }).expect(200),
+  );
+  await second.post(inbox + '/' + notices[0].id + '/read').expect(404);
+  expect(
+    (
+      await request(app)
+        .get(extraUrl + '/reports')
+        .expect(200)
+    ).body.data,
+  ).toEqual([]);
+  await b.put(path + '/' + extraId, { ...extraRoute, version: 1 }).expect(409);
+  await b
+    .put(path + '/' + extraId, {
+      ...extraRoute,
+      version: 1,
+      published: false,
+      segments: [{ ...segment, id: extraSegment }],
+    })
+    .expect(200);
+  await request(app)
+    .get('/api/v1' + photoPath)
+    .expect(404);
+  expect(
+    (
+      await request(app)
+        .get(url + '/reports')
+        .expect(200)
+    ).body.data.some((x: { id: string }) => x.id === reportId),
+  ).toBe(false);
+  await person
+    .post(mine, { ...input, segmentId: detail.segments[0].id, journey: [extraSegment] })
+    .expect(400);
+  await b.put(path + '/' + id, { ...route, version: 1 }).expect(409);
+  await b
+    .put(path + '/' + id, {
+      ...route,
+      version: 1,
+      segments: [{ ...segment, id: detail.segments[0].id }],
+      published: false,
+    })
+    .expect(200);
+  expect((await person.get(tripPath).expect(200)).body.data.routes).toEqual([]);
+  await person.patch(tripPath, { ...itinerary, version: 2 }).expect(409);
+  await person.delete(tripPath).expect(200);
+  const serviceId = detail.services[0].id;
+  const publicNotes = '/api/v1/services/' + serviceId + '/observations';
+  const ownNotes = '/api/v1/me/service-observations';
+  const reviewNotes = '/api/v1/admin/service-observations';
+  const note = { observed: '2026-01-01', note: 'Pump was open at noon.' };
+  await person.post(ownNotes, { ...note, serviceId, observed: '2999-01-01' }).expect(400);
+  await person.post(ownNotes, { ...note, serviceId: randomUUID() }).expect(404);
+  const noteId = (await person.post(ownNotes, { ...note, serviceId }).expect(200)).body.data.id;
+  expect((await b.get('/api/v1/admin/overview').expect(200)).body.data.serviceNotes).toBeGreaterThan(0);
+  const revision = async () => (await person.get(ownNotes).expect(200)).body.data[0].updatedAt;
+  const decisionPath = reviewNotes + '/' + noteId + '/decision';
+  const original = await revision();
+  expect((await request(app).get(publicNotes).expect(200)).body.data).toEqual([]);
+  expect((await b.get(reviewNotes).expect(200)).body.data).toContainEqual(
+    expect.objectContaining({ id: noteId, status: 'pending' }),
+  );
+  const stranger = await verifiedMember();
+  expect((await stranger.b.get(ownNotes).expect(200)).body.data).toEqual([]);
+  await stranger.b.put(ownNotes + '/' + noteId, { ...note, updatedAt: original }).expect(404);
+  await b.post(decisionPath, { status: 'correction', updatedAt: original }).expect(400);
+  await b
+    .post(decisionPath, { status: 'correction', updatedAt: original, reason: 'Specify the time of day.' })
+    .expect(200);
+  await person.put(ownNotes + '/' + noteId, { ...note, updatedAt: original }).expect(409);
+  const revised = { ...note, note: 'Fuel was available at 12 noon.' };
+  await person.put(ownNotes + '/' + noteId, { ...revised, updatedAt: await revision() }).expect(200);
+  await b.post(decisionPath, { status: 'published', updatedAt: original }).expect(409);
+  await b.post(decisionPath, { status: 'published', updatedAt: await revision() }).expect(200);
+  expect((await request(app).get(publicNotes).expect(200)).body.data).toEqual([{ id: noteId, ...revised }]);
+  expect((await person.get(inbox).expect(200)).body.data[0]).toMatchObject({
+    kind: 'service',
+    subjectId: noteId,
+    status: 'published',
+  });
+  expect((await person.post('/api/v1/me/export').expect(200)).body.data.serviceObservations).toMatchObject([
+    { id: noteId, status: 'published' },
+  ]);
+  await person.put(ownNotes + '/' + noteId, { ...note, updatedAt: await revision() }).expect(404);
+  const flagService = ownNotes + '/' + noteId + '/flag';
+  const danger = { kind: 'dangerous' };
+  await person.post(flagService, danger).expect(404);
+  await stranger.b.post(flagService, { kind: 'invalid' }).expect(400);
+  await stranger.b.post(flagService, danger).expect(200);
+  const flaggedRevision = await revision();
+  await stranger.b.post(flagService, danger).expect(409);
+  await first.b.post(flagService, { kind: 'misleading' }).expect(200);
+  await b.post(decisionPath, { status: 'published', updatedAt: flaggedRevision }).expect(409);
+  expect((await b.get(reviewNotes).expect(200)).body.data).toContainEqual(
+    expect.objectContaining({ id: noteId, openFlags: 2, dangerFlags: 1 }),
+  );
+  expect((await person.get(ownNotes).expect(200)).body.data[0]).not.toHaveProperty('openFlags');
+  expect((await request(app).get(publicNotes).expect(200)).body.data).toEqual([{ id: noteId, ...revised }]);
+  await b.post(decisionPath, { status: 'published', updatedAt: await revision() }).expect(200);
+  expect((await stranger.b.get(inbox).expect(200)).body.data[0]).toMatchObject({
+    kind: 'service_flag',
+    subjectId: noteId,
+    status: 'published',
+  });
+  expect(
+    (await stranger.b.post('/api/v1/me/export').expect(200)).body.data.submittedServiceFlags,
+  ).toMatchObject([{ observationId: noteId, kind: 'dangerous', resolvedAt: expect.any(String) }]);
+  await b.post(decisionPath, { status: 'published', updatedAt: await revision() }).expect(409);
+  await stranger.b.post(flagService, danger).expect(200);
+  await b
+    .post(decisionPath, {
+      status: 'correction',
+      reason: 'Recheck the posted hours.',
+      updatedAt: await revision(),
+    })
+    .expect(200);
+  expect((await request(app).get(publicNotes).expect(200)).body.data).toEqual([]);
+  await stranger.b.post(flagService, danger).expect(404);
+  await person.put(ownNotes + '/' + noteId, { ...revised, updatedAt: await revision() }).expect(200);
+  await b.post(decisionPath, { status: 'published', updatedAt: await revision() }).expect(200);
+  await b.delete(services + '/' + serviceId).expect(200);
+  expect((await request(app).get(publicNotes).expect(200)).body.data).toEqual([]);
+  await request(app).get(url).expect(404);
+});
+
+async function verifiedMember() {
+  const u = await rider();
+  await request(app)
+    .post('/api/v1/auth/email/verify')
+    .send({ token: tokenFrom(mails, u.email, '/verify-email') })
+    .expect(200);
+  const b = browser(app);
+  b.keep(await b.post('/api/v1/auth/login', { email: u.email, password: PASSWORD }).expect(200));
+  const username = 'test_' + randomUUID().slice(0, 8);
+  await db.update(users).set({ username }).where(eq(users.id, u.id));
+  return { b, username };
+}
+
+it('isolates private trips and notes, requires consent, rejects lost updates and revokes editors', async () => {
+  const owner = await verifiedMember(),
+    editor = await verifiedMember();
+  const path = '/api/v1/me/trips';
+  const form = {
+    name: 'Test trip',
+    start: '2027-02-01',
+    end: '2027-02-02',
+    plan: { motorcycle: 'Test', notes: '', budget: 1200, stops: [], checklist: [], costs: [] },
+  };
+  await owner.b
+    .post(path, { ...form, plan: { ...form.plan, fuel: { km: 50, efficiency: 0, price: 150, litres: 10 } } })
+    .expect(400);
+  await owner.b
+    .post(path, {
+      ...form,
+      plan: { ...form.plan, costs: [{ name: 'Item', planned: 20, spent: 5, category: 'invalid' }] },
+    })
+    .expect(400);
+  const url = path + '/' + (await owner.b.post(path, form).expect(200)).body.data.id;
+  await editor.b.get(url).expect(404);
+  await owner.b.put(url + '/my-notes', { note: 'Private journal' }).expect(200);
+  await owner.b.post(url + '/invitations', { username: editor.username, role: 'editor' }).expect(200);
+  await editor.b.get(url).expect(404);
+  await editor.b.post(url + '/accept').expect(200);
+  const trip = (await editor.b.get(url).expect(200)).body.data;
+  expect(trip.privateNote).toBe('');
+  await editor.b.patch(url, { ...form, version: 1, name: 'Shared trip' }).expect(200);
+  await owner.b.patch(url, { ...form, version: 1 }).expect(409);
+  const current = (await owner.b.get(url).expect(200)).body.data;
+  expect(current.privateNote).toBe('Private journal');
+  await owner.b
+    .delete(url + '/members/' + current.members.find((m: { role: string }) => m.role === 'editor').id)
+    .expect(200);
+  await editor.b.get(url).expect(404);
+  await owner.b.delete(url).expect(200);
+});
+it('enforces event capacity during concurrent joins, promotes the waitlist and rechecks organizer status', async () => {
+  const owner = await verifiedMember(),
+    a = await verifiedMember(),
+    b = await verifiedMember();
+  const reviewer = await admin();
+  const mine = '/api/v1/me/events';
+  const event = {
+    name: 'Event',
+    meeting: 'Meeting point',
+    description: 'Test description',
+    starts: new Date(Date.now() + 86400000).toISOString(),
+    capacity: 1,
+    private: false,
+    approval: false,
+  };
+  await owner.b.post(mine, event).expect(403);
+  const claim = await owner.b
+    .post('/api/v1/me/verification-claims', {
+      kind: 'organizer',
+      evidence: 'Example of event organizing work',
+    })
+    .expect(200);
+  const review = '/api/v1/admin/verification-claims/' + claim.body.data.id + '/decision';
+  await reviewer.b.post(review, { status: 'approved' }).expect(200);
+  const url = mine + '/' + (await owner.b.post(mine, event).expect(200)).body.data.id;
+  await owner.b.post(url + '/status', { action: 'publish' }).expect(200);
+  await Promise.all([a, b].map((x) => x.b.post(url + '/participation', { action: 'join' }).expect(200)));
+  const roster = (await owner.b.get(url + '/participants').expect(200)).body.data;
+  expect(roster.map((r: { status: string }) => r.status).sort()).toEqual(['approved', 'waitlisted']);
+  const first = (await a.b.get(mine)).body.data[0].joined === 'approved' ? a : b;
+  await first.b.post(url + '/participation', { action: 'leave' }).expect(200);
+  const next = first === a ? b : a;
+  expect((await next.b.get(mine)).body.data[0].joined).toBe('approved');
+  await reviewer.b.post(review, { status: 'suspended', reason: 'Eligibility changed' }).expect(200);
+  await owner.b.post(url + '/status', { action: 'cancel' }).expect(403);
+  await reviewer.b
+    .post(url.replace('/me/', '/admin/') + '/cancel', { reason: 'Test event cancelled' })
+    .expect(200);
+});
+it('reviews suggestions before publication and saves places privately', async () => {
+  const rider = await verifiedMember(),
+    reviewer = await admin();
+  const id = (
+    await rider.b
+      .post('/api/v1/me/place-suggestions', {
+        name: 'Test lookout',
+        description: 'An example lookout',
+        category: 'viewpoint',
+        latitude: 27.71,
+        longitude: 85.31,
+        source: 'Test',
+        confirmed: '2025-01-01',
+      })
+      .expect(200)
+  ).body.data.id;
+  await request(app)
+    .get('/api/v1/places/' + id)
+    .expect(404);
+  await reviewer.b.post('/api/v1/admin/places/' + id + '/publish').expect(200);
+  await request(app)
+    .get('/api/v1/places/' + id)
+    .expect(200);
+  const saved = '/api/v1/me/saved';
+  await rider.b.put(saved + '/place/' + id).expect(200);
+  expect((await rider.b.get(saved)).body.data).toMatchObject([{ id }]);
+  await rider.b.delete(saved + '/place/' + id).expect(200);
+});
+
+it('requires an independent expert for safety guides, invalidates edits, and keeps draft content private', async () => {
+  const reviewer = await verifiedMember(),
+    staff = await admin();
+  const path = '/api/v1/admin/content/guide';
+  const slug = 'guide-' + randomUUID();
+  const body = {
+    field: 'mechanical',
+    slug,
+    title: 'Test guide',
+    body: 'Test content only',
+    source: 'Test citation',
+    starts: null,
+    expires: null,
+    position: 0,
+  };
+  const id = (await staff.b.post(path, body).expect(200)).body.data.id;
+  const publish = path + '/' + id + '/status';
+  const read = '/api/v1/content/' + slug;
+  await request(app).get(read).expect(404);
+  await staff.b.post(publish, { status: 'published', version: 1 }).expect(409);
+  const review = '/api/v1/me/guide-reviews/' + id;
+  await reviewer.b.post(review, { version: 1 }).expect(404);
+  const claim = await reviewer.b
+    .post('/api/v1/me/verification-claims', {
+      kind: 'mechanical',
+      evidence: 'Test application qualification',
+    })
+    .expect(200);
+  const decide = '/api/v1/admin/verification-claims/' + claim.body.data.id + '/decision';
+  await staff.b.post(decide, { status: 'approved' }).expect(200);
+  await reviewer.b.post(review, { version: 1 }).expect(200);
+  await staff.b.post(publish, { status: 'published', version: 1 }).expect(200);
+  await request(app).get(read).expect(200);
+  await staff.b.post(decide, { status: 'suspended', reason: 'Test suspension' }).expect(200);
+  await request(app).get(read).expect(404);
+  await staff.b.post(path, { ...body, id, version: 2, body: 'Modified test guide' }).expect(200);
+  await staff.b.post(publish, { status: 'published', version: 3 }).expect(409);
+});
+it('keeps private emergency contacts isolated and allows export and withdrawal', async () => {
+  const one = await verifiedMember(),
+    other = await verifiedMember();
+  const mine = '/api/v1/me/';
+  const contacts = [{ name: 'Test contact', phone: '+977 123456789' }];
+  await one.b.put(mine + 'emergency-contacts', { contacts }).expect(200);
+  await other.b.get(mine + 'emergency-contacts').expect(200, { data: [] });
+  const exported = await one.b.post(mine + 'export').expect(200);
+  expect(exported.body.data.emergencyContacts).toEqual(contacts);
+  expect(JSON.stringify(exported.body)).not.toContain('passwordHash');
+  const url = mine + 'deletion-request';
+  const date = (await one.b.post(url).expect(200)).body.data.earliest;
+  expect(Date.parse(date)).toBeGreaterThan(Date.now() + 29 * 86400000);
+  await one.b.delete(url).expect(200, { data: { earliest: null } });
+});
+it('sends contact messages only to the authorized staff inbox', async () => {
+  const message = { email: uniqueEmail('contact'), message: 'Test message for the staff inbox' };
+  const id = (await request(app).post('/api/v1/contact').send(message).expect(200)).body.data.id;
+  const path = '/api/v1/admin/contact';
+  await request(app)
+    .get(path + '?status=new')
+    .expect(401);
+  const { b } = await admin();
+  const list = await b.get(path + '?status=new').expect(200);
+  expect(list.body.data[0]).toMatchObject({ ...message, id });
+  await b.put(path + '/' + id, { status: 'done' }).expect(200);
+});
+
+it('scopes the overview to staff permissions and disables caching', async () => {
+  const path = '/api/v1/admin/overview';
+  await request(app).get(path).expect(401);
+  const m = await moderator();
+  const res = await m.b.get(path).expect(200);
+  expect(res.headers['cache-control']).toContain('no-store');
+  expect(res.body.data).toHaveProperty('reports');
+  expect(res.body.data).not.toHaveProperty('messages');
+  const a = await admin();
+  expect((await a.b.get(path).expect(200)).body.data).toHaveProperty('messages');
+});
+
+it('requires route management and serializes competing ranking updates', async () => {
+  const path = '/api/v1/admin/route-ranking';
+  await request(app).get(path).expect(401);
+  const { b } = await admin();
+  const rules = (await b.get(path).expect(200)).body.data;
+  await b.put(path, { ...rules, weights: { ...rules.weights, time: 99 } }).expect(400);
+  const results = await Promise.all([b.put(path, rules), b.put(path, rules)]);
+  expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
+  expect((await b.get(path).expect(200)).body.data.version).toBe(rules.version + 1);
+});
+
+it('keeps route preferences private, opt-in, validated, exportable and removable', async () => {
+  const one = await verifiedMember(),
+    other = await verifiedMember();
+  const path = '/api/v1/me/route-preferences';
+  const settings = { days: 2, hours: 4, km: 100, interest: 'heritage', experience: 'moderate' };
+  await request(app).get(path).expect(401);
+  await one.b.put(path, { ...settings, days: 0 }).expect(400);
+  await one.b.put(path, settings).expect(200);
+  await other.b.get(path).expect(200, { data: null });
+  await one.b
+    .get(path)
+    .expect('cache-control', /no-store/)
+    .expect(200, { data: settings });
+  expect((await one.b.post('/api/v1/me/export').expect(200)).body.data.routePreferences).toEqual([
+    { preferences: settings },
+  ]);
+  await one.b.delete(path).expect(200);
+  await one.b.get(path).expect(200, { data: null });
 });

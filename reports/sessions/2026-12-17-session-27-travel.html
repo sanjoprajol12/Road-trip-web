@@ -1,0 +1,12 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>My Ride Nepal · Session 27</title>
+<style>body{max-width:52rem;margin:3rem auto;padding:0 1rem;font:17px/1.6 system-ui;color:#172739}h1,h2{line-height:1.15}a{color:#942443}code{overflow-wrap:anywhere}</style>
+<main><p>17 December 2026 · Local development</p><h1>Travel planning and publishing</h1>
+<p>Session 27 continued the product build with SMTP deferred. No deployment, legacy import or owner acceptance occurred.</p>
+<h2>Implementation</h2><p>Backend migrations 0009–0013, src/modules and openapi.json support travel directories, media, review queues, private trips, events, content and privacy. Admin and frontend screens use these contracts. The rider app includes encrypted offline plans and up to three comparisons within each directory. Selections last while the directory is mounted.</p>
+<h2>Evidence</h2><ul><li>PASS · npm run typecheck, npm run lint, npm run format:check and npm run build in all three repositories. Both web builds passed node scripts/verify-no-demo.mjs.</li>
+<li>PASS · npm test in backend (209) and npm test -- --maxWorkers=3 in admin (151) and frontend (140).</li>
+<li>PASS · npm run test:e2e with Chromium, Firefox and mobile. Rider activity, profile, devices, header, smoke and offline trips passed 30 checks. Comparison passed six checks with intercepted directory responses. Staff settings and cross-app destinations passed six. Site-wide maintenance ran separately with E2E_MAINTENANCE=1 on Chromium, where both settings cases passed.</li>
+<li>BLOCKED · WebKit host libraries and row-level legacy review. No application dump was available. Screenshots were omitted for private and authenticated journeys.</li></ul>
+<h2>Next task</h2><p>Connect route segments to trip stops and protected offline snapshots. Elevation and structured expense comparisons require additional data. Production providers, approved content and launch checks remain open.</p>
+<p><a href="../../docs/architecture/acceptance/S2-S16-checkpoint.md">Stage evidence</a> · <a href="../../docs/database/LEGACY_MIGRATION_PLAN.md">Legacy review</a></p></main></html>

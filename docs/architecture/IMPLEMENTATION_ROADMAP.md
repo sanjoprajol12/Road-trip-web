@@ -1,8 +1,24 @@
 # Implementation Roadmap
 
+18 December 2026 · S6 includes standalone dated service observations with owner revisions, independent staff review, priority flags, outcome notifications and account export.
+
+17 December 2026 · S6 now includes private drafts, multi-route journeys and moderated photos. MRN-16 supports opt-in saved preferences. See the [release checks](../RELEASE_READINESS.md).
+
 Status: **approved** (2026-11-27). The owner answered Q-01, Q-02, Q-20 and Q-22 and approved the architecture; Phase 3 is in progress. Revised on approval: dependency verification added to Phase 3 (done, TD-24), and a legacy-data stage S16 added (Q-20).
 
 **Order:** each stage depends only on earlier ones. Each stage is a vertical slice: database, API, admin screens and public screens together (TD-02). No time estimates are given: they would be guesses. Sizes are relative (S/M/L/XL).
+
+## Current implementation · 17 December 2026
+
+The [local acceptance checkpoint](acceptance/S2-S16-checkpoint.md) supersedes earlier implementation snapshots below. It separates the tested portions of S1–S16 from outstanding delivery and release gates. The demo remains a separate preview. R1 has a PostgreSQL implementation and cross-instance tests. Staff MFA landed with S1. S16 has a schema inventory only. F3 now supports whole routes, individual stretches and checkpoints, with route summaries, recorded tracks and checkpoint services in F19. MRN-20 includes optional fuel assumptions, cost, range, category totals and planned and actual balances. E4 uses distances between checkpoints with recent fuel listings.
+
+### 17 December · Recommendation and moderation follow-up
+
+MRN-16 now has version 1 route ranking. C17 adds road report flags and independent decisions. MRN-34 adds a permission-filtered staff overview. See the [acceptance checkpoint](acceptance/S2-S16-checkpoint.md) for remaining scope. Local database migration 0014 adds flags.
+
+### 17 December · Seasonal recommendations and community experiences
+
+Migration 0015 adds editorial route tags, restrictions, append-only ranking versions and optional ride narratives. The staff overview compares seven-day report intake. Local recovery and remaining launch dependencies are recorded in the [release review](../RELEASE_READINESS.md).
 
 ## How every stage runs (the brief's per-feature workflow)
 

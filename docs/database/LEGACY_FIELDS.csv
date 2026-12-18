@@ -1,0 +1,543 @@
+legacy_table,legacy_field,candidate_target,disposition
+account_deletion_requests,id,,review separately
+account_deletion_requests,user_id,deletion_requests.user_id,transform and validate
+account_deletion_requests,status,,review separately
+account_deletion_requests,requested_at,deletion_requests.requested_at,validate
+account_deletion_requests,run_after,deletion_requests.earliest,transform and validate
+account_deletion_requests,cancelled_at,,review separately
+account_deletion_requests,completed_at,,review separately
+account_deletion_requests,choices,,review separately
+account_deletion_requests,counts,,review separately
+account_deletion_requests,attempts,,review separately
+account_deletion_requests,last_error,,review separately
+account_deletion_requests,created_at,,review separately
+account_deletion_requests,updated_at,,review separately
+audit_logs,id,,review separately
+audit_logs,actor_id,,review separately
+audit_logs,action,,review separately
+audit_logs,subject_type,,review separately
+audit_logs,subject_id,,review separately
+audit_logs,old_data,,review separately
+audit_logs,new_data,,review separately
+audit_logs,ip_address,,review separately
+audit_logs,created_at,,review separately
+audit_logs,actor_type,,review separately
+cache,key,,exclude
+cache,value,,exclude
+cache,expiration,,exclude
+cache_locks,key,,exclude
+cache_locks,owner,,exclude
+cache_locks,expiration,,exclude
+cms_entries,id,articles.id,new UUID and crosswalk
+cms_entries,type,articles.kind,transform and validate
+cms_entries,slug,articles.slug,validate
+cms_entries,title,articles.title,validate
+cms_entries,summary,,review separately
+cms_entries,body,articles.body,validate
+cms_entries,data,,review separately
+cms_entries,media_asset_id,,review separately
+cms_entries,status,articles.status,transform and validate
+cms_entries,publish_at,articles.starts,transform and validate
+cms_entries,expires_at,articles.expires,transform and validate
+cms_entries,published_at,,review separately
+cms_entries,position,articles.position,validate
+cms_entries,seo_title,,review separately
+cms_entries,seo_description,,review separately
+cms_entries,updated_by_staff_id,,review separately
+cms_entries,created_at,,review separately
+cms_entries,updated_at,,review separately
+contact_messages,id,contact_messages.id,new UUID and crosswalk
+contact_messages,name,,review separately
+contact_messages,email,contact_messages.sealed.email,transform and validate
+contact_messages,subject,,review separately
+contact_messages,body,contact_messages.sealed.message,transform and validate
+contact_messages,status,contact_messages.status,transform and validate
+contact_messages,read_at,,review separately
+contact_messages,handled_by_staff_id,,review separately
+contact_messages,ip_hash,,exclude
+contact_messages,created_at,contact_messages.created_at,validate
+contact_messages,updated_at,contact_messages.updated_at,validate
+contribution_confirmations,id,,review separately
+contribution_confirmations,contribution_id,,review separately
+contribution_confirmations,user_id,,review separately
+contribution_confirmations,confirmed_on,,review separately
+contribution_confirmations,created_at,,review separately
+contribution_media,id,,review separately
+contribution_media,contribution_id,,review separately
+contribution_media,path,,review separately
+contribution_media,width,,review separately
+contribution_media,height,,review separately
+contribution_media,alt,,review separately
+contribution_media,created_at,,review separately
+contribution_media,updated_at,,review separately
+contribution_media,disk,,review separately
+contribution_media,size_bytes,,review separately
+contribution_reports,id,,review separately
+contribution_reports,contribution_id,,review separately
+contribution_reports,reporter_id,,review separately
+contribution_reports,reason,,review separately
+contribution_reports,resolved_at,,review separately
+contribution_reports,resolved_by,,review separately
+contribution_reports,created_at,,review separately
+contribution_reports,updated_at,,review separately
+contribution_reports,category,,review separately
+contribution_reports,resolution,,review separately
+contribution_suspensions,id,,review separately
+contribution_suspensions,user_id,,review separately
+contribution_suspensions,until,,review separately
+contribution_suspensions,reason,,review separately
+contribution_suspensions,created_by_staff_id,,review separately
+contribution_suspensions,lifted_at,,review separately
+contribution_suspensions,lifted_by_staff_id,,review separately
+contribution_suspensions,lift_note,,review separately
+contribution_suspensions,appeal,,review separately
+contribution_suspensions,appealed_at,,review separately
+contribution_suspensions,appeal_decision,,review separately
+contribution_suspensions,created_at,,review separately
+contribution_suspensions,updated_at,,review separately
+contributions,id,road_reports.id,new UUID and crosswalk
+contributions,author_id,road_reports.author_id,transform and validate
+contributions,kind,,review separately
+contributions,title,,review separately
+contributions,body,road_reports.note,transform and validate
+contributions,observed_on,road_reports.observed,transform and validate
+contributions,destination_id,,review separately
+contributions,route_id,,review separately
+contributions,route_segment_id,road_reports.segment_id,transform and validate
+contributions,details,,review separately
+contributions,status,road_reports.status,transform and validate
+contributions,moderation_note,road_reports.reason,transform and validate
+contributions,source_url,,review separately
+contributions,created_at,road_reports.created_at,validate
+contributions,updated_at,road_reports.updated_at,validate
+contributions,last_confirmed_on,,review separately
+contributions,correction_request,,review separately
+contributions,correction_requested_at,,review separately
+contributions,author_correction,,review separately
+contributions,author_corrected_at,,review separately
+contributions,author_correction_reviewed_at,,review separately
+contributions,place_id,,review separately
+contributions,author_deleted_at,,review separately
+destinations,id,destinations.id,new UUID and crosswalk
+destinations,slug,destinations.slug,validate
+destinations,name,destinations.name,validate
+destinations,province,destinations.province,validate
+destinations,district,destinations.district,validate
+destinations,summary,,review separately
+destinations,overview,destinations.description,transform and validate
+destinations,elevation_m,,review separately
+destinations,latitude,destinations.latitude,validate
+destinations,longitude,destinations.longitude,validate
+destinations,photo_path,destinations.image_id,transform and validate
+destinations,photo_alt,,review separately
+destinations,photo_credit,,review separately
+destinations,status,destinations.published,transform and validate
+destinations,last_confirmed_on,,review separately
+destinations,is_dev_seed,,review separately
+destinations,created_by,,review separately
+destinations,created_at,,review separately
+destinations,updated_at,destinations.updated_at,validate
+destinations,deleted_at,,review separately
+emergency_contacts,id,,review separately
+emergency_contacts,user_id,,review separately
+emergency_contacts,name,,review separately
+emergency_contacts,phone,,review separately
+emergency_contacts,relation,,review separately
+emergency_contacts,created_at,,review separately
+emergency_contacts,updated_at,,review separately
+event_registrations,id,event_participants.id,new UUID and crosswalk
+event_registrations,event_id,event_participants.event_id,transform and validate
+event_registrations,user_id,event_participants.user_id,transform and validate
+event_registrations,status,event_participants.status,transform and validate
+event_registrations,created_at,event_participants.queued_at,transform and validate
+event_registrations,updated_at,,review separately
+event_updates,id,,review separately
+event_updates,event_id,,review separately
+event_updates,author_id,,review separately
+event_updates,kind,,review separately
+event_updates,body,,review separately
+event_updates,created_at,,review separately
+events,id,events.id,new UUID and crosswalk
+events,organizer_id,events.host_id,transform and validate
+events,category,,review separately
+events,subtype,,review separately
+events,title,events.name,transform and validate
+events,description,events.description,validate
+events,starts_at,events.starts,transform and validate
+events,ends_at,,review separately
+events,meeting_point,events.meeting,transform and validate
+events,route_id,,review separately
+events,visibility,events.private,transform and validate
+events,join_method,events.approval,transform and validate
+events,capacity,events.capacity,validate
+events,waitlist_enabled,,review separately
+events,status,events.status,transform and validate
+events,summary,,review separately
+events,created_at,,review separately
+events,updated_at,,review separately
+failed_jobs,id,,exclude
+failed_jobs,uuid,,exclude
+failed_jobs,connection,,exclude
+failed_jobs,queue,,exclude
+failed_jobs,payload,,exclude
+failed_jobs,exception,,exclude
+failed_jobs,failed_at,,exclude
+guides,id,articles.id,new UUID and crosswalk
+guides,slug,articles.slug,validate
+guides,title,articles.title,validate
+guides,category,,review separately
+guides,body,articles.body,validate
+guides,sources,articles.source,transform and validate
+guides,status,articles.status,transform and validate
+guides,author_id,,review separately
+guides,expert_reviewed_by,,review separately
+guides,expert_reviewed_at,,review separately
+guides,created_at,,review separately
+guides,updated_at,,review separately
+home_sections,id,,review separately
+home_sections,type,,review separately
+home_sections,position,,review separately
+home_sections,is_visible,,review separately
+home_sections,draft_data,,review separately
+home_sections,published_position,,review separately
+home_sections,published_visible,,review separately
+home_sections,published_data,,review separately
+home_sections,published_at,,review separately
+home_sections,publish_at,,review separately
+home_sections,expires_at,,review separately
+home_sections,archived_at,,review separately
+home_sections,updated_by_staff_id,,review separately
+home_sections,created_at,,review separately
+home_sections,updated_at,,review separately
+job_batches,id,,exclude
+job_batches,name,,exclude
+job_batches,total_jobs,,exclude
+job_batches,pending_jobs,,exclude
+job_batches,failed_jobs,,exclude
+job_batches,failed_job_ids,,exclude
+job_batches,options,,exclude
+job_batches,cancelled_at,,exclude
+job_batches,created_at,,exclude
+job_batches,finished_at,,exclude
+jobs,id,,exclude
+jobs,queue,,exclude
+jobs,payload,,exclude
+jobs,attempts,,exclude
+jobs,reserved_at,,exclude
+jobs,available_at,,exclude
+jobs,created_at,,exclude
+media_assets,id,media.id,new UUID and crosswalk
+media_assets,disk,,review separately
+media_assets,path,,review separately
+media_assets,visibility,,review separately
+media_assets,mime,,review separately
+media_assets,size_bytes,media.bytes,transform and validate
+media_assets,width,,review separately
+media_assets,height,,review separately
+media_assets,alt,media.alt,validate
+media_assets,credit,media.credit,validate
+media_assets,license,,review separately
+media_assets,source_url,,review separately
+media_assets,place_note,,review separately
+media_assets,uploaded_by,,review separately
+media_assets,created_at,,review separately
+media_assets,updated_at,,review separately
+media_usages,id,,review separately
+media_usages,media_asset_id,,review separately
+media_usages,owner_type,,review separately
+media_usages,owner_id,,review separately
+media_usages,field,,review separately
+media_usages,created_at,,review separately
+media_usages,updated_at,,review separately
+menu_items,id,,review separately
+menu_items,location,,review separately
+menu_items,label,,review separately
+menu_items,target,,review separately
+menu_items,position,,review separately
+menu_items,signed_in_only,,review separately
+menu_items,is_visible,,review separately
+menu_items,created_at,,review separately
+menu_items,updated_at,,review separately
+moderation_evidence,id,,review separately
+moderation_evidence,contribution_id,,review separately
+moderation_evidence,reason,,review separately
+moderation_evidence,snapshot,,review separately
+moderation_evidence,files,,review separately
+moderation_evidence,held_until,,review separately
+moderation_evidence,disposition,,review separately
+moderation_evidence,disposed_at,,review separately
+moderation_evidence,created_at,,review separately
+moderation_evidence,updated_at,,review separately
+notices,id,articles.id,new UUID and crosswalk
+notices,body,articles.body,validate
+notices,level,,review separately
+notices,link_label,,review separately
+notices,link_target,,review separately
+notices,status,articles.status,transform and validate
+notices,publish_at,articles.starts,transform and validate
+notices,expires_at,articles.expires,transform and validate
+notices,updated_by_staff_id,,review separately
+notices,created_at,,review separately
+notices,updated_at,,review separately
+notifications,id,,review separately
+notifications,type,,review separately
+notifications,notifiable,,review separately
+notifications,data,,review separately
+notifications,read_at,,review separately
+notifications,created_at,,review separately
+notifications,updated_at,,review separately
+ownership_transfers,id,,review separately
+ownership_transfers,subject_type,,review separately
+ownership_transfers,subject_id,,review separately
+ownership_transfers,from_user_id,,review separately
+ownership_transfers,to_user_id,,review separately
+ownership_transfers,status,,review separately
+ownership_transfers,responded_at,,review separately
+ownership_transfers,created_at,,review separately
+ownership_transfers,updated_at,,review separately
+password_reset_tokens,email,,exclude
+password_reset_tokens,token,,exclude
+password_reset_tokens,created_at,,exclude
+pending_file_deletions,id,,review separately
+pending_file_deletions,disk,,review separately
+pending_file_deletions,path,,review separately
+pending_file_deletions,attempts,,review separately
+pending_file_deletions,last_error,,review separately
+pending_file_deletions,created_at,,review separately
+pending_file_deletions,updated_at,,review separately
+permission_role,role_slug,,review separately
+permission_role,permission_key,,review separately
+permissions,key,,review separately
+permissions,module,,review separately
+permissions,action,,review separately
+permissions,description,,review separately
+place_corrections,id,,review separately
+place_corrections,place_id,,review separately
+place_corrections,user_id,,review separately
+place_corrections,body,,review separately
+place_corrections,latitude,,review separately
+place_corrections,longitude,,review separately
+place_corrections,status,,review separately
+place_corrections,review_note,,review separately
+place_corrections,reviewed_by_staff_id,,review separately
+place_corrections,reviewed_at,,review separately
+place_corrections,created_at,,review separately
+place_corrections,updated_at,,review separately
+places,id,places.id,new UUID and crosswalk
+places,slug,,review separately
+places,name,places.name,validate
+places,category,places.category,transform and validate
+places,summary,,review separately
+places,description,places.description,validate
+places,latitude,places.latitude,validate
+places,longitude,places.longitude,validate
+places,destination_id,,review separately
+places,media_asset_id,,review separately
+places,gallery,,review separately
+places,status,places.status,transform and validate
+places,moderation_note,,review separately
+places,submitted_by,places.author_id,transform and validate
+places,created_by_staff_id,,review separately
+places,reviewed_by_staff_id,,review separately
+places,observed_on,,review separately
+places,last_confirmed_on,places.confirmed,transform and validate
+places,published_at,,review separately
+places,is_dev_seed,,review separately
+places,created_at,places.created_at,validate
+places,updated_at,,review separately
+roles,slug,,review separately
+roles,name,,review separately
+roles,description,,review separately
+roles,is_system,,review separately
+roles,created_at,,review separately
+roles,updated_at,,review separately
+route_segments,id,route_segments.id,new UUID and crosswalk
+route_segments,route_id,route_segments.route_id,transform and validate
+route_segments,position,route_segments.position,validate
+route_segments,start_name,route_segments.origin,transform and validate
+route_segments,end_name,route_segments.end,transform and validate
+route_segments,start_lat,,review separately
+route_segments,start_lng,,review separately
+route_segments,end_lat,,review separately
+route_segments,end_lng,,review separately
+route_segments,distance_km,route_segments.km,transform and validate
+route_segments,surface,route_segments.surface,validate
+route_segments,notes,,review separately
+route_segments,created_at,,review separately
+route_segments,updated_at,,review separately
+route_segments,path,route_segments.track,transform and validate
+route_segments,estimated_hours,route_segments.minutes,transform and validate
+routes,id,routes.id,new UUID and crosswalk
+routes,slug,routes.slug,validate
+routes,name,routes.name,validate
+routes,summary,,review separately
+routes,start_destination_id,,review separately
+routes,end_destination_id,,review separately
+routes,distance_km,,review separately
+routes,estimated_hours,,review separately
+routes,status,routes.published,transform and validate
+routes,last_confirmed_on,,review separately
+routes,is_dev_seed,,review separately
+routes,created_by,,review separately
+routes,created_at,,review separately
+routes,updated_at,,review separately
+routes,deleted_at,,review separately
+saved_items,id,saved_items.id,new UUID and crosswalk
+saved_items,user_id,saved_items.user_id,transform and validate
+saved_items,item_type,saved_items.kind,transform and validate
+saved_items,item_id,saved_items.item_id,transform and validate
+saved_items,created_at,saved_items.created_at,validate
+service_points,id,service_points.id,new UUID and crosswalk
+service_points,kind,service_points.kind,transform and validate
+service_points,name,service_points.name,validate
+service_points,destination_id,service_points.destination_id,transform and validate
+service_points,route_segment_id,,review separately
+service_points,latitude,service_points.latitude,validate
+service_points,longitude,service_points.longitude,validate
+service_points,notes,,review separately
+service_points,status,,review separately
+service_points,last_confirmed_on,service_points.confirmed,transform and validate
+service_points,created_at,,review separately
+service_points,updated_at,,review separately
+sessions,id,,exclude
+sessions,user_id,,exclude
+sessions,ip_address,,exclude
+sessions,user_agent,,exclude
+sessions,payload,,exclude
+sessions,last_activity,,exclude
+settings,key,,review separately
+settings,value,,review separately
+settings,secret,,exclude
+settings,updated_by,,review separately
+settings,updated_at,,review separately
+sourceables,source_id,,review separately
+sourceables,sourceable_type,,review separately
+sourceables,sourceable_id,,review separately
+sourceables,position,,review separately
+sources,id,,review separately
+sources,title,,review separately
+sources,publisher,,review separately
+sources,url,,review separately
+sources,accessed_on,,review separately
+sources,created_by_staff_id,,review separately
+sources,created_at,,review separately
+sources,updated_at,,review separately
+staff_account_roles,staff_account_id,,review separately
+staff_account_roles,role,,review separately
+staff_account_roles,granted_by,,review separately
+staff_account_roles,granted_at,,review separately
+staff_accounts,id,staff_accounts.id,new UUID and crosswalk
+staff_accounts,email,staff_accounts.email,validate
+staff_accounts,display_name,staff_accounts.name,transform and validate
+staff_accounts,password,,exclude
+staff_accounts,rider_user_id,,review separately
+staff_accounts,deactivated_at,staff_accounts.status,transform and validate
+staff_accounts,deactivation_reason,staff_accounts.status_reason,transform and validate
+staff_accounts,last_login_at,,review separately
+staff_accounts,created_at,staff_accounts.created_at,validate
+staff_accounts,updated_at,staff_accounts.updated_at,validate
+staff_invitations,id,,exclude
+staff_invitations,email,,exclude
+staff_invitations,token_hash,,exclude
+staff_invitations,roles,,exclude
+staff_invitations,invited_by,,exclude
+staff_invitations,expires_at,,exclude
+staff_invitations,accepted_at,,exclude
+staff_invitations,revoked_at,,exclude
+staff_invitations,created_at,,exclude
+staff_invitations,updated_at,,exclude
+staff_invitations,staff_account_id,,exclude
+staff_password_reset_tokens,email,,exclude
+staff_password_reset_tokens,token,,exclude
+staff_password_reset_tokens,created_at,,exclude
+staff_sessions,id,,exclude
+staff_sessions,user_id,,exclude
+staff_sessions,ip_address,,exclude
+staff_sessions,user_agent,,exclude
+staff_sessions,payload,,exclude
+staff_sessions,last_activity,,exclude
+trip_checklist_items,id,,review separately
+trip_checklist_items,trip_id,trips.id,transform and validate
+trip_checklist_items,label,trips.plan.checklist.name,transform and validate
+trip_checklist_items,section,,review separately
+trip_checklist_items,done,trips.plan.checklist.done,transform and validate
+trip_checklist_items,position,trips.plan.checklist.order,transform and validate
+trip_checklist_items,created_at,,review separately
+trip_checklist_items,updated_at,,review separately
+trip_expenses,id,,review separately
+trip_expenses,trip_id,trips.id,transform and validate
+trip_expenses,label,trips.plan.costs.name,transform and validate
+trip_expenses,category,,review separately
+trip_expenses,amount_npr,trips.plan.costs.planned or spent,transform and validate
+trip_expenses,paid_by,,review separately
+trip_expenses,created_at,,review separately
+trip_expenses,updated_at,,review separately
+trip_expenses,status,trips.plan.costs.planned or spent,transform and validate
+trip_invitations,id,,exclude
+trip_invitations,trip_id,,exclude
+trip_invitations,user_id,,exclude
+trip_invitations,invited_by,,exclude
+trip_invitations,role,,exclude
+trip_invitations,status,,exclude
+trip_invitations,expires_at,,exclude
+trip_invitations,responded_at,,exclude
+trip_invitations,created_at,,exclude
+trip_invitations,updated_at,,exclude
+trip_members,trip_id,trip_members.trip_id,transform and validate
+trip_members,user_id,trip_members.user_id,transform and validate
+trip_members,role,trip_members.role,transform and validate
+trip_members,created_at,,review separately
+trip_members,updated_at,,review separately
+trip_stops,id,,review separately
+trip_stops,trip_id,trips.id,transform and validate
+trip_stops,position,trips.plan.stops.order,transform and validate
+trip_stops,day,trips.plan.stops.date,transform and validate
+trip_stops,name,trips.plan.stops.name,transform and validate
+trip_stops,destination_id,trips.plan.stops.reference,transform and validate
+trip_stops,route_id,trips.plan.stops.reference,transform and validate
+trip_stops,overnight,trips.plan.stops.overnight,transform and validate
+trip_stops,note,,review separately
+trip_stops,created_at,,review separately
+trip_stops,updated_at,,review separately
+trip_stops,service_point_id,trips.plan.stops.reference,transform and validate
+trip_stops,place_id,trips.plan.stops.reference,transform and validate
+trip_stops,route_segment_id,trips.plan.stops.reference,transform and validate
+trip_stops,route_part,,review separately
+trips,id,trips.id,new UUID and crosswalk
+trips,owner_id,trips.owner_id,transform and validate
+trips,title,trips.name,transform and validate
+trips,starts_on,trips.start,transform and validate
+trips,ends_on,trips.end,transform and validate
+trips,motorcycle,trips.plan.motorcycle,transform and validate
+trips,notes,trips.plan.notes,transform and validate
+trips,created_at,,review separately
+trips,updated_at,trips.updated_at,validate
+user_roles,user_id,,review separately
+user_roles,role,,review separately
+user_roles,granted_by,,review separately
+user_roles,granted_at,,review separately
+user_verifications,id,verification_claims.id,new UUID and crosswalk
+user_verifications,user_id,verification_claims.user_id,transform and validate
+user_verifications,kind,verification_claims.kind,transform and validate
+user_verifications,scope,,review separately
+user_verifications,status,verification_claims.status,transform and validate
+user_verifications,statement,verification_claims.evidence,transform and validate
+user_verifications,review_note,claim_decisions.reason,transform and validate
+user_verifications,reviewed_by,claim_decisions.staff_id,transform and validate
+user_verifications,reviewed_at,claim_decisions.created_at,transform and validate
+user_verifications,created_at,verification_claims.created_at,validate
+user_verifications,updated_at,,review separately
+users,id,users.id,new UUID and crosswalk
+users,display_name,users.display_name,validate
+users,username,users.username,validate
+users,email,users.email,validate
+users,email_verified_at,users.email_verified_at,validate
+users,password,,exclude
+users,bio,users.bio,validate
+users,home_city,users.home_city,validate
+users,suspended_until,,review separately
+users,suspension_reason,users.status_reason,transform and validate
+users,created_at,users.created_at,validate
+users,updated_at,users.updated_at,validate
+users,deactivated_at,users.status,transform and validate
+users,deletion_scheduled_for,,review separately

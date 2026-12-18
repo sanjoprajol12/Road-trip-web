@@ -85,6 +85,55 @@
       "when": 1797484842623,
       "tag": "0011_roads_services_reports",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797485328411,
+      "tag": "0012_places_trips_events",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797485842654,
+      "tag": "0013_content_privacy",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1797492494509,
+      "tag": "0014_road_report_flags",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1797502771972,
+      "tag": "0015_ride_experiences_ranking",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1797503658347,
+      "tag": "0016_drafts_photos_preferences",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1797569954350,
+      "tag": "0017_service_observations",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797570503972,
+      "tag": "0018_service_flags",
+      "breakpoints": true
     }
   ]
 }

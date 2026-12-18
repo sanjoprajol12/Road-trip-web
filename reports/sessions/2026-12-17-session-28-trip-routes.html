@@ -1,0 +1,7 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Session 28 · Route planning</title><style>body{font:17px/1.6 system-ui;max-width:48rem;margin:3rem auto;padding:0 1rem;color:#172739}</style>
+<main><h1>Route planning and offline summaries</h1><p>17 December 2026 · Local verification · Owner acceptance pending</p>
+<p>F3 uses the existing JSON trip plan. Backend src/modules/trips validates linked stops. Frontend src/pages/trips and public/ride-pack display route summaries. OpenAPI and both clients were regenerated.</p>
+<h2>PASS</h2><p>npm run typecheck, lint, format:check and build in each repository. Both web demo exclusion checks passed. npm test passed 209 backend, 140 frontend and 151 admin tests. API cases cover duplicates, invalid references, stale versions and unpublished routes.</p>
+<p>With E2E_TRIP_ROUTE=1 for npm run e2e:rider-fixtures and npm run test:e2e -- trips.spec.ts, Chromium, Firefox and mobile emulation passed selection, offline unlock and lock. Screenshots disabled for the private trip journey.</p>
+<h2>Remaining</h2><p>WebKit remains blocked by host libraries. Offline maps and service data are pending. Older encrypted copies require resaving. No production change or SMTP work.</p></main></html>

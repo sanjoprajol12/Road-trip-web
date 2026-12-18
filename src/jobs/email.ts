@@ -8,7 +8,12 @@ import type { Queue } from './queue.js';
 
 export const EMAIL_QUEUE = 'email.send';
 
-const message = z.object({ to: z.email(), subject: z.string().min(1).max(200), text: z.string().min(1) });
+const message = z.object({
+  to: z.email(),
+  subject: z.string().min(1).max(200),
+  text: z.string().min(1),
+  html: z.string().min(1).optional(),
+});
 
 // Queued emails hold one-time links (set-up links, invitations, resets, confirmations) and addresses, and
 // pg-boss keeps job data in its tables (queued up to 14 days, finished 7 days). So the job holds only

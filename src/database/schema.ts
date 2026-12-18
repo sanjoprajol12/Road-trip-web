@@ -8,3 +8,8 @@ export * from '../modules/verification/claims.table.js';
 export * from '../modules/destinations/destinations.table.js';
 export * from '../modules/roads/roads.table.js';
 export * from '../modules/community/community.table.js';
+export * from '../modules/trips/trips.table.js';
+export * from '../modules/places/places.table.js';
+export * from '../modules/events/events.table.js';
+export * from '../modules/content/content.table.js';
+export * from '../modules/privacy/privacy.table.js';

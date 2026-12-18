@@ -15,7 +15,7 @@ import { media } from './media.table.js';
 
 const limit = 8 * 1024 * 1024;
 const formats = ['image/jpeg', 'image/png', 'image/webp'];
-const upload = multer({
+export const upload = multer({
   storage: multer.memoryStorage(),
   limits: { files: 1, fields: 2, fileSize: limit, fieldSize: 1500 },
 }).single('image');
@@ -41,7 +41,7 @@ function folder(ctx: AppContext) {
   if (!ctx.mediaRoot) throw new AppError(503, 'storage_unavailable', 'Storage is not configured.');
   return ctx.mediaRoot;
 }
-async function encode(file?: Express.Multer.File) {
+export async function encode(file?: Express.Multer.File) {
   if (!file || !formats.includes(file.mimetype))
     throw new AppError(400, 'invalid_image', 'Select a JPEG, PNG or WebP file.');
   try {

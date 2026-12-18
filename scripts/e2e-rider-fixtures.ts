@@ -14,6 +14,8 @@ import { parseArgs } from 'node:util';
 import { sql } from 'drizzle-orm';
 import { loadEnv } from '../src/config/env.js';
 import { createDatabase } from '../src/database/client.js';
+import { destinations } from '../src/modules/destinations/destinations.table.js';
+import { roads, segments, services } from '../src/modules/roads/roads.table.js';
 import { users } from '../src/modules/auth/auth.tables.js';
 import { randomToken } from '../src/modules/auth/crypto.js';
 import { hashPassword } from '../src/modules/auth/password.js';
@@ -55,6 +57,94 @@ const UNCONFIRMED = ['unconfirmed'] as const; // S1.4-P3: email not confirmed ye
 
 const { db, pool } = createDatabase(env.DATABASE_URL);
 try {
+  // One reusable public route in the isolated browser database.
+  if (process.env.E2E_TRIP_ROUTE === '1')
+    await db.transaction(async (tx) => {
+      const [road] = await tx
+        .insert(roads)
+        .values({ name: '001 Map fixture', slug: 'e2e-trip-map', difficulty: 'easy', published: true })
+        .onConflictDoNothing()
+        .returning();
+      const [match] = await tx
+        .insert(roads)
+        .values({ name: 'Fixture recommendation', slug: 'e2e-match', difficulty: 'easy', published: true })
+        .onConflictDoNothing()
+        .returning();
+      if (match) {
+        const [a, b] = await tx
+          .insert(destinations)
+          .values(
+            ['Match origin', 'Match end'].map((name, i) => ({
+              name,
+              slug: 'e2e-match-' + i,
+              province: 'Bagmati',
+              district: 'Kathmandu',
+              locality: name,
+              latitude: 27.7,
+              longitude: 85.3 + i * 0.01,
+              description: 'Browser test',
+              facts: [],
+              published: true,
+            })),
+          )
+          .returning();
+        await tx.insert(segments).values({
+          routeId: match.id,
+          position: 0,
+          origin: a!.id,
+          end: b!.id,
+          km: 12,
+          minutes: 40,
+          surface: 'Paved',
+          track: [],
+        });
+      }
+      if (!road) return;
+      const points = await tx
+        .insert(destinations)
+        .values(
+          ['Ridge', 'Valley', 'Lake'].map((name, i) => ({
+            name,
+            slug: 'e2e-trip-map-' + i,
+            province: 'Bagmati',
+            district: 'Kathmandu',
+            locality: name,
+            latitude: 27.7,
+            longitude: 85.3 + i * 0.01,
+            description: 'Trip browser fixture',
+            facts: [],
+            published: true,
+          })),
+        )
+        .returning();
+      await tx.insert(services).values({
+        name: 'Fixture fuel stop',
+        kind: 'fuel',
+        destinationId: points[1]!.id,
+        latitude: 27.7,
+        longitude: 85.31,
+        source: 'Fixture register',
+        confirmed: '2024-01-01',
+      });
+      await tx.insert(segments).values(
+        [0, 1].map((position) => ({
+          routeId: road.id,
+          position,
+          origin: points[position]!.id,
+          end: points[position + 1]!.id,
+          km: 2,
+          minutes: position ? 12 : null,
+          surface: 'Gravel',
+          track: position
+            ? []
+            : ([
+                [85.3, 27.7],
+                [85.305, 27.704],
+                [85.31, 27.7],
+              ] as [number, number][]),
+        })),
+      );
+    });
   const passwordHash = await hashPassword(PASSWORD);
   const fixtures: Record<string, unknown> = {};
   for (const set of sets) {

@@ -1,4 +1,5 @@
-import { auditLogs } from '../../common/audit/audit.table.js';
+import { requireIndependentReviewer } from '../../common/authz/review.js';
+import { notices } from '../community/community.table.js';
 import { createHmac, randomUUID } from 'node:crypto';
 import { and, eq, desc, inArray, asc } from 'drizzle-orm';
 import { z } from 'zod';
@@ -37,12 +38,16 @@ const tag = 'Verification';
 const ok = { description: 'Saved', schema: z.object({ data: z.object({ id: z.uuid() }) }) };
 const conflict = () => new AppError(409, 'conflict', 'Please refresh and check the current status.');
 const denied = () => new AppError(403, 'forbidden', 'You cannot review this claim.');
+function evidenceKey(ctx: AppContext, id: string) {
+  return createHmac('sha256', ctx.mfaKey)
+    .update('verification-evidence:' + id)
+    .digest('hex');
+}
+export function readEvidence(ctx: AppContext, id: string, value: string) {
+  return decrypt(value, evidenceKey(ctx, id));
+}
 export function registerClaims(api: ApiRegistry, ctx: AppContext) {
   const { db } = ctx.database;
-  const key = (id: string) =>
-    createHmac('sha256', ctx.mfaKey)
-      .update('verification-evidence:' + id)
-      .digest('hex');
   for (const reviewer of [true, false]) {
     api.route({
       method: 'get',
@@ -91,7 +96,7 @@ export function registerClaims(api: ApiRegistry, ctx: AppContext) {
               id: r.id,
               kind: r.kind,
               status: r.status,
-              evidence: decrypt(r.evidence, key(r.id)),
+              evidence: decrypt(r.evidence, evidenceKey(ctx, r.id)),
               createdAt: r.createdAt.toISOString(),
               history: history
                 .filter((d) => d.claimId === r.id)
@@ -108,7 +113,9 @@ export function registerClaims(api: ApiRegistry, ctx: AppContext) {
     access: 'rider-write',
     tag,
     summary: 'Apply for one verification',
-    body: z.strictObject({ kind, evidence: z.string().trim().min(20).max(3000) }),
+    body: z
+      .strictObject({ kind, evidence: z.string().trim().min(20).max(3000) })
+      .refine((v) => v.kind !== 'organizer' || v.evidence.length <= 2000),
     response: ok,
     handler: async ({ req, body }) => {
       const id = randomUUID();
@@ -118,7 +125,7 @@ export function registerClaims(api: ApiRegistry, ctx: AppContext) {
           id,
           userId: req.auth!.accountId,
           kind: body.kind,
-          evidence: encrypt(body.evidence, key(id)),
+          evidence: encrypt(body.evidence, evidenceKey(ctx, id)),
         })
         .onConflictDoNothing()
         .returning({ id: claims.id });
@@ -143,32 +150,17 @@ export function registerClaims(api: ApiRegistry, ctx: AppContext) {
     handler: async ({ req, body, params: { id } }) => {
       const staffId = req.auth!.accountId;
       await db.transaction(async (tx) => {
-        const [staff] = await tx
-          .select()
-          .from(staffAccounts)
-          .where(eq(staffAccounts.id, staffId))
-          .for('update');
         const [claim] = await tx.select().from(claims).where(eq(claims.id, id)).for('update');
-        if (!claim || !staff) throw new NotFoundError();
+        if (!claim) throw new NotFoundError();
         if (
           !staffCan(req.identity, 'verification.view') ||
           (claim.kind !== 'contributor' && !staffCan(req.identity, 'verification.decide_sensitive'))
         )
           throw denied();
-        const [rider] = await tx.select({ email: users.email }).from(users).where(eq(users.id, claim.userId));
-        const [previousLink] = await tx
-          .select({ id: auditLogs.id })
-          .from(auditLogs)
-          .where(
-            and(
-              eq(auditLogs.actorId, staffId),
-              eq(auditLogs.action, 'staff.rider_linked'),
-              eq(auditLogs.subjectId, claim.userId),
-            ),
-          )
-          .limit(1);
-        if (previousLink) throw denied();
-        if (staff.linkedUserId === claim.userId || staff.email === rider?.email) throw denied();
+        await requireIndependentReviewer(tx, staffId, claim.userId);
+        await tx
+          .insert(notices)
+          .values({ userId: claim.userId, kind: 'claim', subjectId: id, status: body.status });
         if (!transitions[claim.status]?.includes(body.status)) throw conflict();
         await tx
           .update(claims)

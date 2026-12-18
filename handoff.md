@@ -1,8 +1,164 @@
 # Development Handoff
 
-Last updated 2026-12-17
+Last updated 2026-12-18
 
-## S2 maintenance mode
+## Session 39 · 18 December 2026
+
+**Goal** Allow flagging of misleading or dangerous service observations after publication.
+
+**Current state** Migration 0018 applied locally to development and E2E. The synthetic restore passed with 19 migrations and 53 tables. Production unchanged.
+
+**Active files** service-notes.routes.ts, review-notices.ts, community routes and schema, overview and privacy routes, Flag, ServiceNotes, Inbox and ModerationPage.
+
+**Changes made** Per-rider open flag uniqueness, independent reviews, stale decision protection, priority sorting and outcome notices for both road and service reports. Public service notes now include the note ID. Flags remain private and available in the reporter’s own export.
+
+**Failed attempts** The initial staff browser test reused one session for two riders and received 403. Separate contexts passed across all three browser projects. The staff API suite exceeded its shared test client limit during a fast run. Only this test client now allows 2,000 requests per minute. Application and rate-limit test settings are unchanged.
+
+**Next steps** Confirm Q-08 before enabling contribution suspensions. Rehearse moderation under heavy flag traffic, incident alerts and legacy import in staging.
+
+## Sessions 37–38 · 17–18 December 2026
+
+**Goal** Complete cross-route publication and dated contributions for services.
+
+**Current state** Applied migration 0017 to local dev and E2E. A synthetic restore returned 18 migrations and 52 tables. No production deployment.
+
+**Active files** community/journey.ts, community/service-notes.routes.ts, community.table.ts, privacy and overview routes, ExtraRoutes, ServiceNotes, Inbox and ModerationPage.
+
+**Changes made** The original route hosts the report and only the original segment receives a condition. Unlisting a linked route hides the story and photos. Service observations have an independent review queue, revisions, reasoned corrections, inbox notifications and export. Public responses contain only dates and notes.
+
+**Failed attempts** Narrowed a browser selector that matched the summary and editor. Corrected a test to use POST for export. All 24 rider and three service moderation browser checks passed in the isolated rerun.
+
+**Next steps** Extend flagging and post-publication moderation to service observations. Resolve the suspension policy before production activation. Continue staging load, alerting and legacy-data review.
+
+## Session 36 · 17 December 2026
+
+**Goal** Verify real one-time emails and connect private plans to rider reports.
+
+**Current state** 216 API, 145 rider and 151 staff tests passed. Six Chromium email checks and 21 rider browser checks passed using isolated fixtures.
+
+**Active files** Rider mailpit helper, RouteStop, RoadPage, ReportForm, both Experience views, community routes and generated contracts.
+
+**Changes made** HTML actions must match plain-text account links in browser tests. Saved routes can open a report with segments selected. Private costs, dates and notes remain separate. Seven optional service and tip fields use existing moderation.
+
+**Failed attempts** Lint caught a conditional router hook. Moved the hook before the error return and reran checks.
+
+**Next steps** Cross-route stories, standalone service reviews, moderation policy, production staging and legacy data review. See [release readiness](docs/RELEASE_READINESS.md).
+
+## Session 35 · 17 December 2026
+
+**Goal** Replace generic mail checks with usable HTML previews.
+
+**Current state** 216 backend tests passed. Both previews reached MailHog through the development worker. Links returned HTTP 200.
+
+**Active files** auth/messages.ts, auth/email-layout.ts, jobs/email.ts, common/mail.ts, scripts/check-mailhog.mjs.
+
+**Changes made** Six multipart account templates, encrypted HTML delivery and clickable previews. Existing queued plain-text messages remain compatible.
+
+**Failed attempts** The worker was initially offline with 11 pending jobs.
+
+**Next steps** Test actual one-time link consumption with a designated test account and check other mail clients.
+
+## Session 34 · 17 December 2026
+
+**Goal** Test local SMTP and continue report moderation.
+
+**Current state** Local MailHog delivery confirmed. Rider verification required. No production changes.
+
+**Active files** scripts/check-mailhog.mjs, README, community routes, roads store and admin ModerationPage.
+
+**Changes made** Added an encrypted handler delivery check, required explicit photo review on publication and protected secondary journey segments against removal.
+
+**Failed attempts** No failure in local delivery. The handler check bypasses queue pickup.
+
+**Next steps** Exercise full registration with a running development worker. Review cross-route publishing and retention.
+
+## Session 33 · 17 December 2026
+
+**Goal** Complete draft, photo and preference workflows and extend local operations checks.
+
+**Current state** Migration 0016 applied locally. 511 API and component tests and 21 selected browser cases passed. SMTP deferred. No deployment.
+
+**Active files** community, roads, ReportForm, DraftPhotos, Matches, Inbox, Experience, scripts/monitor.mjs and deploy.
+
+**Changes made** Private drafts, same-route journeys, three re-encoded photos per report, opt-in preferences and export metadata. Submitted reports cannot return to deletable drafts. Added service templates and a local probe.
+
+**Failed attempts** Firefox timed out opening a disclosure by click. Keyboard activation passed twice. Static unit validation required access to systemd sockets.
+
+**Next steps** Review photo storage and retention, cross-route stories, verification rules, staging load and alerting, WebKit, content approvals and legacy import. See [release readiness](docs/RELEASE_READINESS.md).
+
+## Session 32 · 17 December 2026
+
+**Goal** Extend recommendations, rider experiences, staff controls and operational checks. SMTP remains deferred.
+
+**Current state** Local demonstration ready for selected workflows. Migration 0015 applied to dev and E2E. No production changes. See [release readiness](docs/RELEASE_READINESS.md) for the A–M review.
+
+**Active files** backend/src/modules/roads, community and admin, backend/scripts/restore-rehearsal.py, frontend/src/features/roads, admin/src/features/roads, admin/src/pages/overview, both generated API clients, backend/tests and web e2e suites.
+
+**Changes made** Route editors set interest and season tags and can exclude restricted routes. Ranking weights are versioned and audited under content.routes.manage. Ride experience details use existing report review and privacy rules. Distinct other riders are counted within 30 days of an observation, separately for matching and differing conditions. This provisional window awaits policy review. Counts never confer verified status. Dashboard intake covers two consecutive seven-day windows.
+
+**List of failed attempts** The initial ranking helper used the pool type for a transaction. Changed to the project Db interface. Separated conflicting translation keys for cumulative distance and weight total. Reran checks successfully.
+
+**Next steps** Prioritize publishing a multi-segment trip with explicit privacy review, draft and photo workflows, and review policy for conflicting observations. Verify deployment configuration, performance, key recovery and production approvals before release. Reproduce recovery with npm run build then python3 scripts/restore-rehearsal.py from backend. See the session report for browser fixtures.
+
+## Session 31 · 17 December 2026
+
+**Goal and current state** Continue MRN-16, C17, MRN-34 and security checks. Local migration 0014 applied to dev and E2E. No live deployment or SMTP work.
+
+**Active files and changes** Backend src/modules/roads/matches.ts and roads.ts rank published routes with all checkpoints visible. The route directory has a preference form, comparison and a link to preselect the route in a trip. Weight version 1 favours time and distance headroom, surface, fuel and coverage. It excludes missing duration and all published blocked or dangerous observations, including old ones. Open dangerous flags also exclude a route. This conservative rule may omit reopened routes. Seasonal text is displayed without inferring access. No saved profile.
+
+Community and privacy modules include one flag per rider per road report, priority review at three open flags, immediate danger priority, independent staff decisions, private exports and stale review rejection. Admin overview uses scoped counts from src/modules/admin/overview.routes.ts with manual refresh. No analytics provider.
+
+**Checks and failed attempts** Regenerated the stale OpenAPI document and both clients. Fixed JSX and fixture formatting. PASS for 212 API, 145 rider and 151 admin tests, lint, type checks, formatting, builds and demo exclusion. Browser runs passed 12 rider and three staff checks on Chromium, Firefox and mobile emulation. See reports/sessions/2026-12-17-session-31-recommendations.html.
+
+**Next steps** Review closure expiry and configurable weights, add seasonal and interest data, extend flags to full experiences, and verify multi-rider moderation in browsers. See docs/architecture/acceptance/S2-S16-checkpoint.md for release gaps.
+
+## Session 30 · 17 December 2026
+
+**Goal and state** MRN-20 expense categorization and E4 checkpoint fuel gaps are available locally. SMTP deferred.
+
+**Active files and changes** Backend src/modules/trips/trips.routes.ts validates optional categories. Both generated clients updated. Frontend src/pages/trips/expenses.ts totals planned and spent costs in paisa. Existing uncategorized items fall under Other. src/features/roads/fuelGaps.ts calculates stretches between checkpoint listings confirmed within 365 days. The offline reader checks these distances against the saved range. Listings cannot establish pump access, availability or detour distance. Resave older packs to include the new fields.
+
+**Checks and failed attempts** A duplicated translation key blocked the initial build. Renamed the expense key and reran checks. PASS for builds, lint, types, formatting, demo exclusion, 209 backend tests, 151 admin tests, 145 frontend tests and 3 browser journeys with E2E_TRIP_ROUTE=1.
+
+**Next steps** Implement route recommendations using published records, explicit rider constraints, score explanations and deterministic ties. Mark missing data and avoid invented travel estimates.
+
+## Session 29 · 17 December 2026
+
+**Goal and state** F19 recorded maps and MRN-20 fuel planning implemented locally. Existing copies require resaving. SMTP deferred.
+
+**Active files and changes** Backend src/modules/trips and OpenAPI add optional fuel settings and leg IDs. Frontend src/pages/trips/Fuel.tsx, fuelEstimate.ts, offlineMaps.ts, RidePack.tsx and public/ride-pack calculate and store estimates, track gaps and sourced checkpoint services. The pack uses a 250,000 point guard and checks saved route versions before replacement. Fuel assumptions are shared with accepted trip members. Distance counts each saved segment once. Adjust manually for repeat travel.
+
+**Verification and failed attempts** PASS for 209 API, 151 admin and 142 frontend cases. Fixture formatting corrected. Firefox offline reload initially failed with a simulated response still registered. Removing the interception before disconnecting yielded three browser passes with E2E_TRIP_ROUTE=1. See the session report.
+
+**Next steps** Add expense categories with planned and actual subtotals, evaluate gaps between sourced fuel services, then implement explainable recommendations. Keep incomplete coverage explicit.
+
+## Session 28 · 17 December 2026
+
+**Goal** Prioritize F3 itinerary references and F19 offline summaries. SMTP remains deferred.
+
+**Current state and changes** Editors can select published routes, segments and checkpoints. Duplicate references are refused. Writes check membership, ownership of the selected leg or checkpoint, publication and route revision in the trip transaction. Unavailable routes keep their stop labels but omit current route details. Reselect or remove them to save. Offline packs include checkpoint names, distances, times and surfaces. Existing copies need a fresh save.
+
+**Active files** Backend src/modules/trips/route-references.ts and trips.routes.ts, scripts/e2e-rider-fixtures.ts, tests/auth-staff.test.ts, regenerated contracts, frontend/src/pages/trips, public/ride-pack and e2e/trips.spec.ts.
+
+**Checks and failed attempts** PASS across 500 tests and all three route browser targets. Fixture formatting initially failed and passed after reformatting. Set E2E_TRIP_ROUTE=1 for both fixture creation and Playwright on the dedicated E2E database. No migration required.
+
+**Next steps** Add sourced service stops to offline copies, then recorded track coverage with explicit gaps. Verify large packs, missing services and stale routes. See the acceptance checkpoint for remaining stages.
+
+## Session 27 · 17 December 2026
+
+**Goal** Continue the local product build with SMTP deferred.
+
+**Current state** Local implementation through migration 0013. The [acceptance checkpoint](docs/architecture/acceptance/S2-S16-checkpoint.md) supersedes the older snapshots below. Partial implementation across the roadmap. No production sign-off.
+
+**Active files and changes made** Backend src/modules, database/migrations/0009–0013, openapi.json and tests/auth-staff.test.ts cover media, claims, destinations, roads, reports, places, trips, events, publishing and privacy. Admin and frontend use regenerated contracts. See frontend/src/features/roads/Compare.tsx for directory comparisons and frontend/public/ride-pack for encrypted offline reading. The schema review and field inventory live in docs/database.
+
+**Checks** PASS for types, lint, formatting and builds in all three projects, 209 backend tests, 151 admin tests, 140 frontend tests and both demo exclusion checks. PASS for 30 rider browser cases, six fixture-based comparison cases, six staff settings and destination cases, and two exclusive Chromium settings cases including maintenance. The exclusive run repeats general settings.
+
+**Failed attempts** The staff fixture guard refused a temporary directory within Git. Private memory-backed fixtures worked. A comparison test found a misleading removal label, now corrected. WebKit awaits host libraries. Legacy row analysis requires an authorized snapshot.
+
+**Next steps** Add route and segment references to trip stops, check published status and revision on save, then include dated references in encrypted offline copies. Test access after editor removal and stale route updates. See the checkpoint for other outstanding stages. Keep SMTP deferred.
+
+## Historical S2 maintenance mode
 
 Staff with `settings.maintenance.manage` can close and reopen the site under Settings. Changes and preview issuance require a recent password and are audited. A preview link grants anyone holding it read-only access for ten minutes within the same maintenance period. Keep links private. Reloading loses the in-memory credential. Ordinary public API requests receive 503 during maintenance except for site settings, health and logout. Staff access remains available.
 
